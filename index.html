@@ -11,7 +11,7 @@
 <meta property="og:title" content="星雪之夜">
 <meta property="og:type" content="website">
 <meta property="og:description" content="轻触星空，让烟花在白雪与松林上方绽放。">
-<meta name="version" content="2">
+<meta name="version" content="3">
 <title>星雪之夜</title>
 <style>
 :root{color-scheme:dark}
@@ -37,7 +37,7 @@ canvas.failed{background:center/cover no-repeat url(early.webp)}
 <body>
 <main aria-label="星雪之夜">
 <canvas id="scene" width="1280" height="720" role="img" aria-label="雪夜的星光正汇聚成圣诞树。轻点听音乐、放烟花，左右拖动旋转，长按开关音乐。按 M 开关音乐，R 重播，F 全屏。" aria-keyshortcuts="m b f r Space c t 4 h"></canvas>
-<audio id="score" muted loop playsinline preload="none"></audio>
+<audio id="score" loop playsinline webkit-playsinline preload="auto"></audio>
 <div id="status" role="status">正在点亮星空</div>
 <noscript>请用启用了 JavaScript 的浏览器打开这个文件。</noscript>
 </main>
@@ -291,43 +291,227 @@ function size(){
  try{engine.resize(width,height);units=target;dirty=true;}
  catch(e){if(high){high=false;units=0;size();}else fail(e);}
 }
-// Audio owns its own clock. Hiding a tab or pausing the drawing never seeks or pauses it.
-function playSong(){everPlayed=true;music=true;sound();}
+// Local instrumental reduction of the same score for a slow or unavailable audio stream.
+// Reusable timbres keep the whole arrangement small enough to travel with the first frame.
+function bellScore(ctx,classic){
+ const hz=24000,nSec=classic?25:45,length=hz*nSec;
+ const mix=ctx.createBuffer(2,length,hz),L=mix.getChannelData(0),R=mix.getChannelData(1);
+ const scores=[
+  [38,50,57,64,66],[37,49,57,61,66],[35,47,54,62,66],[45,50,57,62,66],
+  [43,50,55,59,62],[42,50,57,62,66],[40,52,55,59,66],[45,52,57,61,67],
+  [38,50,57,62,66],[37,49,57,61,66],[35,47,54,62,66],[42,50,57,61,66],
+  [43,50,55,59,62],[42,50,57,62,66],[45,52,57,61,67],[38,50,57,62,66],
+  [43,50,55,59,66],[42,50,57,61,66],[40,52,55,59,66],[45,52,57,61,64]];
+ const bars=[1.844,4.036,6.031,7.953,10.083,12.32,14.432,16.52,18.766,20.973,23.111,25.284,27.488,29.782,31.88,34.097,36.5,38.59,40.72,42.83,45];
+ const when=u=>{if(classic)return .054+u*.374+(u%2)*.011+.26*Math.max(0,(u-56)/8)**2;
+  const j=Math.floor(u/4),r=u/4-j,sw=Math.sin(r*Math.PI*2);
+  return bars[j]+((bars[j+1]||bars[j])-bars[j])*r+.022*sw*sw+.012*sw;};
+ const store=new Map();
+ function note(t,m,amp,p=0,style=0,span=2.2){
+   const key=m+style*128;
+   let data=store.get(key);
+   if(!data){
+     const freq=440*Math.pow(2,(m-69)/12),size=Math.ceil(hz*(style===2?2.85:style===3?3.42:2.24));
+     data=new Float32Array(size);
+     const harm=style===0?[[1,.89,.58],[2.004,.27,.3],[3.005,.072,.18],[5.1,.066,.15],[7.97,.031,.08]]:
+       style===1?[[1,.78,.83],[1.002,.23,.66],[2.001,.42,.45],[3.002,.25,.36],[4.005,.1,.17]]:
+       style===2?[[.998,.41,4],[1.003,.43,4],[2,.22,3],[2.994,.15,2],[4.01,.066,2]]:
+       [[.5007,.31,1.35],[1,.51,1.1],[1.005,.2,1.33],[1.501,.108,.98],[1.996,.31,.76],[2.007,.142,.46],[2.514,.115,.32],[3.98,.061,.24]];
+     for(const [mult,base,decay] of harm){
+       const step=2*Math.PI*freq*mult/hz,c=Math.cos(step),s=Math.sin(step),d=Math.exp(-1/(hz*decay));
+       let x=base,y=0;for(let i=0;i<size;i++){data[i]+=y;const z=(c*x-s*y)*d;y=(c*y+s*x)*d;x=z;}
+     }
+     const attack=hz*(style===2?.21:style===3?.01:.003);
+     for(let i=0;i<size;i++)data[i]*=Math.min(1,i/attack)*Math.min(1,(size-i)/2400);
+     store.set(key,data);
+   }
+   const offset=Math.round(hz*t),a=amp*Math.sqrt(1-p),b=amp*Math.sqrt(1+p);
+   const end=Math.min(data.length,length-offset,Math.round(span*hz)),tail=Math.min(style===2?9200:4000,end/2);
+   for(let i=Math.max(0,-offset);i<end;i++){const v=data[i]*Math.min(1,(end-i)/tail);L[offset+i]+=a*v;R[offset+i]+=b*v;}
+ }
+ if(!classic){
+   note(.023,62,.20,-.21,3,3.32);
+   [81,76,74,69].forEach((m,i)=>{note(.115+.38*i,m,.087,.34-.23*i);note(.121+.38*i,m-12,.042,-.08,1);});
+   [71,74,76,81,83,86,90,93].forEach((m,j)=>note(.65+j*.157,m,.026,.54-j*.14,0,.52));
+ }
+ const line=['444-','444-','4702','4---','5555','5444','4224','2-7-','444-','444-','4702','4---','5555','5444','7752','0---'];
+ for(let k=0;k<(classic?16:20);k++){
+   const chord=scores[k],b=k*4,t=when(b),d=when(b+4)-t;
+   const power=classic?.82:[.33,.39,.57,.63,.78,.85,.86,.79,1,.94,.93,.99,1,.96,1.07,.99,.73,.55,.39,.28][k];
+   note(t,chord[0],.088*power+.035,-.05,1,d+.28);
+   chord.forEach((m,j)=>note(t,m,.061*power*[1,.79,.61,.51,.38][j],[-.02,-.3,.45,-.44,.31][j],2,d+.36));
+   const pattern=(k>=15&&!classic)?[1,2,3,4,2,3]:[1,2,3,4,3,2];
+   pattern.forEach((v,j)=>note(when(b+[0,.53,1,1.52,2.56,3.04][j]),chord[v]+(j===4?12:0),(.037+.039*power)*(j%2?.69:1),-.41+j*.16,1,1.34));
+   if(!classic&&[0,3,5,8,11,13,15,16,18].includes(k))note(t,((k===3||k===13)?57:62),.071*power,-.27,3,3.1);
+   if(k<16)for(let j=0;j<4;j++){
+     if(line[k][j]==='-')continue;
+     const key=74+Number(line[k][j]),at=when(b+j),lv=[1,.83,.93,.77][j]*(k>=8?1.04:.94);
+     note(at,key,.164*lv,-.056,0,1.56);note(at+.011,key-12,.116*lv,.077,1,1.46);
+     note(at+.009,key+12,.022*lv,.29,0,.58);
+     if((k===5||k===13)&&j===3)note(when(b+3.5),key,.095,.21,0,.58);
+   }
+ }
+ if(!classic){
+  [62,67,71,74,79,83,86,83,81,78,81,86,88,90,93,98].forEach((m,j)=>note(10.48+.122*j,m,.035,-.56+j*.06,0,.8));
+  [[64,71],[65.5,74],[66,78],[67,81],[68,78],[69,78],[70,78],[72,76],[73,71],[74,67],[75,71],[76,69],[77,64],[78,69]].forEach(([u,m])=>note(when(u),m,.104,.17));
+ }
+ for(let i=0;i<length;i++){
+   if(i>3213){L[i]+=.21*R[i-3213]+.115*L[i-1274];R[i]+=.20*L[i-2681]+.121*R[i-1531];}
+   const envelope=Math.min(1,i/320,(length-i)/11700);
+   L[i]=envelope*.88*Math.tanh(1.49*L[i]);R[i]=envelope*.88*Math.tanh(1.49*R[i]);
+ }
+ return mix;
+}
+// Do the offline arrangement off the rendering thread on phones that support workers.
+let prepWorker=null,prepared=null,preparing=-1;
+function prepareTrack(index){
+ if(!window.Worker||!window.Blob||!window.URL?.createObjectURL||preparing===index||prepared?.index===index)return;
+ if(prepWorker)prepWorker.terminate();
+ let url='';
+ try{
+   const script=bellScore.toString()+';onmessage=e=>{const deck={createBuffer:(n,l)=>{const pair=[new Float32Array(l),new Float32Array(l)];return {getChannelData:i=>pair[i],pair};}};const a=bellScore(deck,!!e.data).pair;postMessage(a,[a[0].buffer,a[1].buffer]);};';
+   url=window.URL.createObjectURL(new window.Blob([script],{type:'text/javascript'}));
+   const worker=new window.Worker(url);preparing=index;prepWorker=worker;
+   function close(){worker.terminate();if(worker===prepWorker){prepWorker=null;preparing=-1;}}
+   worker.onmessage=e=>{if(prepWorker===worker)prepared={index,pair:e.data};close();};
+   worker.onerror=close;
+   worker.postMessage(index);
+ }catch(e){preparing=-1;}finally{if(url)window.URL.revokeObjectURL(url);}
+}
+function backupBuffer(index){
+ if(prepared?.index!==index)return bellScore(audioCtx,index===1);
+ const b=audioCtx.createBuffer(2,prepared.pair[0].length,24000);
+ for(let i=0;i<2;i++)b.getChannelData(i).set(prepared.pair[i]);prepared=null;return b;
+}
+if((window.navigator?.maxTouchPoints||0)>0||window.matchMedia?.('(pointer:coarse)').matches){
+ setTimeout(()=>{if(!hasSound)prepareTrack(track);},120);
+}
+// Keep the real media element as the primary player, independent of drawing and visibility.
+let audioCtx=null,localNode=null,localGain=null,localTimer=0,localClock=0,localBase=0,localTrack=-1,rendered=null;
+let lastTouchStart=null,skipTapUntil=0,hasSound=false,attempt=0;
+function unlockSound(){
+ const nav=window.navigator;
+ try{if(nav?.audioSession&&nav.audioSession.type!=='playback')nav.audioSession.type='playback';}catch(e){}
+ try{
+   const Context=window.AudioContext||window.webkitAudioContext;
+   if(Context&&!audioCtx)audioCtx=new Context({latencyHint:'playback'});
+   if(audioCtx&&audioCtx.state!=='running')audioCtx.resume().catch(()=>{});
+ }catch(e){}
+}
+function cancelLocal(fade=false){
+ clearTimeout(localTimer);
+ if(!localNode)return;
+ const when=audioCtx.currentTime;
+ const old=localNode,g=localGain;
+ localNode=localGain=null;
+ try{
+   if(fade){g.gain.cancelScheduledValues(when);g.gain.setTargetAtTime(0,when,.026);}
+   old.onended=()=>{old.disconnect();g.disconnect();};old.stop(when+(fade?.135:0));
+ }catch(e){}
+}
+function localBackup(delay=900){
+ clearTimeout(localTimer);
+ if(!audioCtx||!music||localNode)return;
+ const pending=revision;
+ localTimer=setTimeout(()=>{
+   if(!music||pending!==revision||hasSound||localNode||!audioCtx)return;
+   try{
+     if(!rendered||localTrack!==track){rendered=backupBuffer(track);localTrack=track;}
+     const s=audioCtx.createBufferSource(),g=audioCtx.createGain();
+     s.buffer=rendered;s.loop=true;s.connect(g);g.connect(audioCtx.destination);
+     localBase=(score.currentTime||0)%rendered.duration;localClock=audioCtx.currentTime;
+     g.gain.setValueAtTime(0,localClock);g.gain.linearRampToValueAtTime(1,localClock+.09);
+     s.start(0,localBase);localNode=s;localGain=g;
+   }catch(e){if(music)everPlayed=false;}
+ },delay);
+}
+function nativeStarted(){
+ if(!music||score.paused||score.muted||score.ended)return;
+ hasSound=true;
+ if(localNode&&audioCtx&&rendered){
+   const pos=(localBase+audioCtx.currentTime-localClock)%rendered.duration;
+   if(Math.abs(pos-score.currentTime)>.48){
+     try{for(let i=0;i<score.buffered.length;i++){
+       if(score.buffered.start(i)<=pos&&score.buffered.end(i)>pos+1.5){score.currentTime=pos;break;}
+     }}catch(e){}
+   }
+ }
+ cancelLocal(true);
+}
+function streamWaiting(){
+ if(music){hasSound=false;localBackup(920);}
+}
+score.addEventListener('playing',nativeStarted);
+score.addEventListener('timeupdate',()=>{if(!hasSound&&score.currentTime>.015&&score.readyState>=2)nativeStarted();});
+score.addEventListener('waiting',streamWaiting);
+score.addEventListener('stalled',()=>{if(score.readyState<3)streamWaiting();});
+score.addEventListener('error',()=>{hasSound=false;localBackup(40);});
+function playSong(){everPlayed=true;music=true;unlockSound();sound();if(!hasSound&&score.readyState<3&&!rendered)prepareTrack(track);}
 function pauseSong(){everPlayed=true;music=false;sound();}
 function toggleSong(){if(music)pauseSong();else playSong();}
 function chooseSong(){
- track=1-track;score.src=tracks[track];playSong();
+ cancelLocal();hasSound=false;track=1-track;score.src=tracks[track];playSong();
 }
 const session=window.navigator?.mediaSession;
 if(session&&window.MediaMetadata){
  try{
-  session.metadata=new window.MediaMetadata({title:'星雪之夜'});
-  session.setActionHandler('play',playSong);
-  session.setActionHandler('pause',pauseSong);
-  session.setActionHandler('stop',pauseSong);
+   session.metadata=new window.MediaMetadata({title:'星雪之夜'});
+   session.setActionHandler('play',playSong);
+   session.setActionHandler('pause',pauseSong);
+   session.setActionHandler('stop',pauseSong);
  }catch(e){}
 }
-async function sound(){
+function sound(force=false){
  const version=++revision;
- score.muted=!music;
- if(!music){score.pause();return;}
- score.loop=true;
- try{
-  if(score.paused||score.ended)await score.play();
- }catch(e){
-  if(version===revision){everPlayed=false;music=false;score.muted=true;}
+ if(!music){hasSound=false;cancelLocal();score.pause();score.muted=true;return;}
+ score.defaultMuted=false;score.removeAttribute?.('muted');score.muted=false;score.loop=true;
+ if(!hasSound)localBackup();
+ function rejected(){
+  if(version!==revision||!music)return;
+  hasSound=false;localBackup(0);if(!audioCtx)everPlayed=false;
  }
+ try{
+  if(score.error&&Date.now()-attempt>1500){attempt=Date.now();score.load();}
+  if(force||score.paused||score.ended){
+   const requested=score.play();
+   if(requested?.catch)requested.catch(rejected);
+  }
+ }catch(e){rejected();}
 }
 function resumeIfNeeded(){
- if(music&&score.paused&&!document.hidden)sound();
+ if(!music||document.hidden)return;
+ if(audioCtx&&audioCtx.state!=='running')audioCtx.resume().catch(()=>{});
+ if(score.paused||score.ended||score.error)sound();
 }
 score.addEventListener('ended',()=>{
- if(music){score.currentTime=0;sound();}
+ if(music){hasSound=false;score.currentTime=0;sound();}
 });
 window.addEventListener('pageshow',resumeIfNeeded);
 window.addEventListener('online',()=>{
  if(music&&score.error){score.load();sound();}
 });
+// Run play directly inside touchend/click, including the safe-area margins in iOS and WeChat.
+function directTap(){
+ if(Date.now()<skipTapUntil||(everPlayed&&!music))return;
+ if(!everPlayed){playSong();return;}
+ if(music){
+   unlockSound();
+   if(!hasSound||score.paused||score.muted||score.error)sound(true);
+ }
+}
+document.addEventListener('touchstart',e=>{
+ const t=e.touches?.[0];
+ lastTouchStart=t&&e.touches.length===1?[t.clientX,t.clientY,e.timeStamp]:null;
+},{capture:true,passive:true});
+document.addEventListener('touchend',e=>{
+ const t=e.changedTouches?.[0],p=lastTouchStart;lastTouchStart=null;
+ if(p&&t&&(e.timeStamp-p[2]>470||Math.hypot(t.clientX-p[0],t.clientY-p[1])>16)){
+   skipTapUntil=Date.now()+360;return;
+ }
+ if(!e.touches?.length)directTap();
+},{capture:true,passive:true});
+document.addEventListener('click',directTap,true);
+
 function draw(){
  // The timeline stops at the wide shot. Snow, twinkles and gestures use their own clock.
  const settled=clock>=arrival;
@@ -371,7 +555,7 @@ function lift(e){
  const click=!drag.moved&&e.type==='pointerup';
  if(click||e.timeStamp-drag.time>70||e.type!=='pointerup')inertia=0;
  drag=null;stage.classList.remove('turning');wake();
- if(click&&held){toggleSong();}else if(click){if(!everPlayed||(music&&score.paused))playSong();if(engine)spark(e,true);}
+ if(click&&held){skipTapUntil=Date.now()+380;toggleSong();}else if(click){if(!everPlayed||(music&&score.paused))playSong();if(engine)spark(e,true);}
 }
 async function fullscreen(){
  try{
@@ -399,7 +583,7 @@ scene.addEventListener('pointermove',e=>{
  if(!e.isPrimary)return;
  wake();if(engine)spark(e);
  if(!drag||drag.id!==e.pointerId)return;
- if(!drag.moved&&Math.hypot(e.clientX-drag.start,e.clientY-drag.y)<4)return;
+ if(!drag.moved&&Math.hypot(e.clientX-drag.start,e.clientY-drag.y)<(e.pointerType==='touch'?11:4))return;
  drag.moved=true;stage.classList.add('turning');
  const delta=(e.clientX-drag.x)*2*Math.PI/Math.max(1,scene.getBoundingClientRect().width);
  angle+=delta;
