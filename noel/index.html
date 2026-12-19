@@ -1,0 +1,660 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#050914">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; media-src 'self' data:; worker-src blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; font-src 'none'; base-uri 'none'; form-action 'none'">
+<meta property="og:title" content="星夜来信"><meta property="og:description" content="轻触星光，拆开一封来自冬夜的信。"><meta name="apple-mobile-web-app-title" content="星夜来信"><title>星夜来信</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;overflow:hidden;width:100%;height:100%;color:#fdf1d1;background:#04070e;touch-action:none;font:14px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+main{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;-webkit-user-select:none;user-select:none}
+.frame{isolation:isolate;position:relative;flex-shrink:0;overflow:hidden;cursor:grab}
+canvas{display:block;position:absolute;inset:0;width:100%;height:100%;-webkit-touch-callout:none}
+
+#begin{border:0;position:fixed;inset:0;width:100%;height:100%;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:linear-gradient(180deg,#04071008,#04071035 45%,#04071009);color:#fff5d9;font:400 14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;letter-spacing:.21em;z-index:4;padding:0}
+#begin .orb{display:block;width:67px;height:67px;border:1px solid #ffdb965e;background:radial-gradient(ellipse,#ffdd9814,#e4af5005);border-radius:100%;box-shadow:0 0 44px #ffd88714,inset 0 0 17px #ffdd9010;animation:lit 2.8s ease-in-out infinite}
+#begin .orb:after{content:"";display:block;transform:translate(27px,22px);border-left:16px solid #fff4d6;border-top:10px solid transparent;border-bottom:10px solid transparent;width:0;height:0;filter:drop-shadow(0 0 9px #ffd573)}
+#begin:disabled{cursor:default;opacity:.6}
+[hidden],#begin[hidden],audio{display:none!important}
+@keyframes lit{50%{border-color:#ffdb96a8;box-shadow:0 0 42px #ffc66432,inset 0 0 17px #ffdd9021}}
+#notice{position:fixed;bottom:max(6vh,20px);width:100%;text-align:center;color:#fff2dd;z-index:5}
+.rest .frame{cursor:none}.moving .frame{cursor:grabbing}
+</style>
+</head>
+<body>
+<main id="stage">
+ <section class="frame" id="landscape"><canvas class="tree" role="img" aria-label="横屏金银粒子圣诞树"></canvas></section>
+ <section class="frame" id="portrait"><canvas class="tree" role="img" aria-label="竖屏金银粒子圣诞树"></canvas></section>
+</main>
+<button id="begin" type="button" disabled><span class="orb" aria-hidden="true"></span><span id="label">轻点播放</span></button>
+<div id="notice" role="status" hidden></div>
+<audio id="song" playsinline webkit-playsinline loop preload="auto" src="../winter.m4a"></audio>
+<script>
+// Snowlight · WebGL 2.0. The entire sequence is drawn from time and vertex ID.
+window.createSnowlight=async function createSnowlight(canvas){
+ const gl=canvas.getContext('webgl2',{alpha:false,stencil:false,antialias:false,depth:false,preserveDrawingBuffer:false,powerPreference:'high-performance'});
+ if(!gl) throw new Error('当前环境未启用 WebGL 2，请使用 Safari 或 Chrome。');
+ const programs={},src={"crystal.vert": "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nuniform vec4 u;\nuniform vec4 ctrl;\nfloat saturate(float x){return clamp(x,0.,1.);}\nvec3 saturate(vec3 x){return clamp(x,0.,1.);}\nconst float TAU=6.28318530718;\nconst float AR=1.77777778;\nconst float focal=1.21;\nconst float apex=4.34;\nconst vec3 frost=vec3(.64,.86,1.26);\nconst vec3 amber=vec3(1.45,.67,.14);\nconst vec3 ivory=vec3(1.21,1.0,.65);\nconst vec3 pearl=vec3(.94,1.02,1.12);\nfloat smt(float a,float b,float x){return smoothstep(a,b,x);}\nfloat pulse(float x){return exp(-x*x);}\nfloat sq(float x){return x*x;}\nvec2 rotate(vec2 v,float a){float c=cos(a),s=sin(a);return vec2(c*v.x-s*v.y,s*v.x+c*v.y);}\nstruct Cam{float H,D,Y,X;};\nCam camera(float t){\n Cam c;\n c.D=7.7-.34*smt(0.,6.,t);\n c.H=.308;c.Y=1.02;c.X=0.;\n return c;\n}\nvec2 project(vec3 p,Cam c){\n return vec2(c.X,c.H)+(p.xy-vec2(0,c.Y))*focal/max(.018,c.D-p.z);\n}\nfloat portrait(vec4 u){return 1.-smt(.56,1.74,u.z/u.y);}\nfloat fit(vec4 u){return mix(1.,min(.828,1.515*u.z/u.y),portrait(u));}\nvec2 viewXY(vec2 uv,vec4 u){return vec2((uv.x-.5)*u.z/u.y,1.-uv.y);}\nvec2 sceneXY(vec2 uv,vec4 u){\n vec2 v=viewXY(uv,u);v.x+=.025*portrait(u)*u.z/u.y;\n return (v-vec2(0.,.50+.004*portrait(u)))/fit(u)+vec2(0.,.5);\n}\nvec2 onScreen(vec2 p,vec4 u){\n return (p-vec2(0.,.5))*fit(u)+vec2(-.025*portrait(u)*u.z/u.y,.5+.004*portrait(u));\n}\n\n// One continuous orbit. The rising light and its afterglow share a single curve.\n// The music is the clock. Four front passes of the leading spark mark the build.\nfloat buildAccent(float t){\n return .72*pulse((t-.255)*11.)+.74*pulse((t-1.46)*9.)+\n  pulse((t-2.79)*8.)+.88*pulse((t-3.79)*8.)+\n  pulse((t-4.79)*9.)+.54*pulse((t-5.30)*11.)+.84*pulse((t-5.55)*13.);\n}\nfloat trailHead(float t){\n float a=saturate(t/5.79);\n return saturate(.029+.971*a+.012*sin(3.141593*a)-.0041*sin(a*TAU*4.));\n}\nfloat orbit(float h,float t,float yaw){return TAU*(3.76*h+t/15.)+.88+yaw;}\nfloat ribbonRadius(float h){return 1.55*pow(1.-h,.854)+.022*(1.-h*h);}\n\nlayout(location=0) in vec4 ink;out vec3 radiance;out float gleam;\nfloat rnd(uint k){k^=k>>16u;k*=0x7feb352du;k^=k>>15u;k*=0x846ca68bu;k^=k>>16u;return float(k>>8u)*(1./16777216.);}\nvec2 unit2(float a){return vec2(cos(a),sin(a));}\n// Rendered in the main particle pass, before HDR bloom and tone mapping.\nvec2 letterFrame(vec2 p,vec4 u){\n float ar=u.z/u.y;\n bool tall=ar<1.;\n float width=tall?.449*ar:.478;\n vec2 left=tall?vec2(.551*ar-.5*ar,1.-.222):vec2(.171,1.-.378);\n return left+vec2(p.x,-p.y)*(width/744.);\n}\nvec2 bridge(vec2 a,vec2 b,vec2 c,vec2 d,float t){\n float r=1.-t;\n return r*r*r*a+3.*r*r*t*b+3.*r*t*t*c+t*t*t*d;\n}\nvoid main(){\n uint id=uint(gl_VertexID);\n \n float now=u.x+ctrl.z;\n float ar=u.z/u.y,width=ar<1.?.449*ar:.478;\n float unit=width/744.;\n uint k=19117u+id*131u;\n vec4 q=vec4(rnd(k+37u),rnd(k+701u),rnd(k+10u),rnd(k+311u));\n vec4 r=vec4(rnd(k+141u),rnd(k+871u),rnd(k+83u),rnd(k+199u));\n float kind=ink.w;\n float idx=mod(kind,10.);\n bool gild=idx<.5||idx>6.5;\n bool name=idx>.5&&idx<2.5;\n bool edge=kind>9.&&kind<19.;\n bool loose=kind>19.&&kind<30.;\n bool jewel=kind>30.;\n float age=now-ink.z;\n vec2 dest=letterFrame(ink.xy,u);\n vec2 p=dest;\n float brilliance=pow(.5+.5*sin(4.4*now+TAU*q.x+2.4*r.w*now),15.);\n float shimmer=pow(.5+.5*cos(1.81*now+TAU*r.y+q.x*now),4.);\n float wave=pulse((fract((now-9.08)/5.4+.19)*1.52-.28-ink.x/744.)*9.);\n float opacity=1.;\n float impulse=pulse((age-.035)*11.);\n float size=1.48+1.74*r.x*r.x+.35*shimmer+.42*brilliance;\n float g=0.;\n float level=.25+.925*r.w+.23*shimmer+1.03*brilliance;\n vec3 gold=mix(vec3(1.48,.48,.059),vec3(1.68,1.14,.49),q.z);\n vec3 silver=mix(vec3(.46,.72,1.26),vec3(1.18,1.10,.91),q.z);\n vec3 color=gild?gold:name?mix(gold,silver,smt(.52,.82,q.w)):mix(silver,gold,.24+.57*pow(q.w,3.));\n if(edge){size*=.88;level*=.78;}\n if(loose){size*=1.01;level*=.91;}\n if(idx>6.5&&idx<7.5)level*=1.01;\n if(age<0.){\n   bool fromStar=(r.z<.125&&idx<3.);\n   bool fromAir=!fromStar&&r.z<.33;\n   float start=5.8+max(.03,ink.z-6.231)*(.18+.79*q.z);\n   float dur=fromStar?max(.43,ink.z-start):fromAir?.52+q.z*.4:.21+q.z*.24;\n   float m=saturate(1.+age/dur);\n   float remain=1.-m;\n   float theta=TAU*q.y+remain*(2.+4.*q.w);\n   if(fromStar){\n     // A thin stream spills out of the crown into the upper line.\n     vec2 source=onScreen(project(vec3(0.,apex,0.),camera(6.)),u);\n     vec2 e=dest-source;\n     vec2 drift=vec2(.03,.09)*(.72+.62*r.y)*width;\n     vec2 ctrlA=source+vec2(width*.22,-.035*width)+drift*(q.z-.5);\n     vec2 ctrlB=dest-vec2(.315*width,.41*e.y)+vec2(.12,.25)*width*(q.xy-.5);\n     p=bridge(source,ctrlA,ctrlB,dest,m);\n     p+=unit2(theta)*sin(3.141592*m)*unit*(.9+12.*r.x*r.x);\n     opacity=smt(.0,.13,m)*(.31+.43*r.y+.26*m);\n     color=mix(gold,color,m*m*m);\n     size*=1.+.61*sin(3.141592*m);\n   }else{\n     // Other particles turn in shallow helices, converging onto the pen traces.\n     float rad=fromAir?29.+r.x*102.:6.+31.*r.x;\n     float depth=(r.y-.5)*remain*.47;\n     p+=unit*remain*(unit2(theta)*rad/(1.+depth)+vec2(-.79,idx<3.?.54:-.52)*rad*.69);\n     opacity=(fromAir?.61:.33)*smt(0.,.62,m)+smt(.57,1.,m)*(fromAir?.39:.67);\n     if(!fromAir)size*=.79+.21*m;else size*=1.+.32*sin(3.141592*m);\n   }\n   opacity*=smt(5.79,6.,now);\n }else{\n   float spin=now*(1.2+q.w)+q.x*TAU;\n   p+=unit*vec2(cos(spin),sin(spin*1.34))*(.14+.31*q.y);\n   if(loose){\n     float fly=fract(now*(.21+.17*r.z)+r.x);\n     float lift=smt(.40,1.,fly);\n     p+=unit*unit2(spin*.42+q.y*TAU)*(1.9+36.*lift);\n     opacity=(1.-smt(.55,.98,fly))*smt(.0,.15,fly);\n   }\n }\n // Sparse white-hot cores and diffraction spikes leave negative space between the grains.\n float flare=pow(.5+.5*sin(now*(2.1+q.y*1.3)+r.x*93.),26.);\n if(q.y>.951||jewel){\n   g=.43+.49*flare;\n   size*=1.7+3.28*flare;\n   level*=.88+1.76*flare;\n   color=mix(color,vec3(1.61,1.37,.92),.62);\n }\n if(jewel){g=.92;size=13.+12.*shimmer;level=1.+1.33*shimmer;}\n if(idx>7.5&&idx<8.5){size*=.75;level*=.79;}\n level*=1.+.59*impulse+.38*wave;\n float sz=size*unit*u.y*1.50;\n color*=level*opacity*min(1.,sq(sz/2.37));\n if(opacity<.0001){gl_Position=vec4(3.,3.,0.,1.);gl_PointSize=1.;gleam=0.;radiance=vec3(0.);return;}\n gl_Position=vec4(p.x*(2.*u.y/u.z),p.y*2.-1.,0.,1.);gl_PointSize=max(2.37,sz);radiance=color*ctrl.w;gleam=g;\n}", "post.frag": "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nuniform vec4 u;\nuniform vec4 ctrl;\nfloat saturate(float x){return clamp(x,0.,1.);}\nvec3 saturate(vec3 x){return clamp(x,0.,1.);}\nconst float TAU=6.28318530718;\nconst float AR=1.77777778;\nconst float focal=1.21;\nconst float apex=4.34;\nconst vec3 frost=vec3(.64,.86,1.26);\nconst vec3 amber=vec3(1.45,.67,.14);\nconst vec3 ivory=vec3(1.21,1.0,.65);\nconst vec3 pearl=vec3(.94,1.02,1.12);\nfloat smt(float a,float b,float x){return smoothstep(a,b,x);}\nfloat pulse(float x){return exp(-x*x);}\nfloat sq(float x){return x*x;}\nvec2 rotate(vec2 v,float a){float c=cos(a),s=sin(a);return vec2(c*v.x-s*v.y,s*v.x+c*v.y);}\nstruct Cam{float H,D,Y,X;};\nCam camera(float t){\n Cam c;\n c.D=7.7-.34*smt(0.,6.,t);\n c.H=.308;c.Y=1.02;c.X=0.;\n return c;\n}\nvec2 project(vec3 p,Cam c){\n return vec2(c.X,c.H)+(p.xy-vec2(0,c.Y))*focal/max(.018,c.D-p.z);\n}\nfloat portrait(vec4 u){return 1.-smt(.56,1.74,u.z/u.y);}\nfloat fit(vec4 u){return mix(1.,min(.828,1.515*u.z/u.y),portrait(u));}\nvec2 viewXY(vec2 uv,vec4 u){return vec2((uv.x-.5)*u.z/u.y,1.-uv.y);}\nvec2 sceneXY(vec2 uv,vec4 u){\n vec2 v=viewXY(uv,u);v.x+=.025*portrait(u)*u.z/u.y;\n return (v-vec2(0.,.50+.004*portrait(u)))/fit(u)+vec2(0.,.5);\n}\nvec2 onScreen(vec2 p,vec4 u){\n return (p-vec2(0.,.5))*fit(u)+vec2(-.025*portrait(u)*u.z/u.y,.5+.004*portrait(u));\n}\n\n// One continuous orbit. The rising light and its afterglow share a single curve.\n// The music is the clock. Four front passes of the leading spark mark the build.\nfloat buildAccent(float t){\n return .72*pulse((t-.255)*11.)+.74*pulse((t-1.46)*9.)+\n  pulse((t-2.79)*8.)+.88*pulse((t-3.79)*8.)+\n  pulse((t-4.79)*9.)+.54*pulse((t-5.30)*11.)+.84*pulse((t-5.55)*13.);\n}\nfloat trailHead(float t){\n float a=saturate(t/5.79);\n return saturate(.029+.971*a+.012*sin(3.141593*a)-.0041*sin(a*TAU*4.));\n}\nfloat orbit(float h,float t,float yaw){return TAU*(3.76*h+t/15.)+.88+yaw;}\nfloat ribbonRadius(float h){return 1.55*pow(1.-h,.854)+.022*(1.-h*h);}\n\nin vec2 st;out vec4 result;\nuniform sampler2D hdrTex,letters;\nvec3 lens(vec2 p,float rad){\n p/=rad;float d=length(p);\n vec2 w=abs(p);\n vec4 rays=vec4(w,abs(rotate(p,.78539)));\n vec4 beam=exp(-rays*vec4(4.1,70.,9.,58.));\n float r=(beam.x*beam.y*1.21+exp(-4.4*w.y-122.*w.x)+exp(-9.*min(rays.z,rays.w)*7.-9.*d))*.93;\n r+=.38*exp(-d*3.2)+2.1*exp(-d*13.);\n return vec3(r);\n}\nfloat starMask(vec2 p,float radius){\n float a=abs(fract(atan(p.x,p.y)*5./TAU+.5)-.5)*TAU/5.;\n float d=.433*sin(TAU/10.)/(sin(a)+.433*sin(TAU/10.-a));\n return 1.-smt(-.0005,.00051,length(p)-d*radius);\n}\nvoid main(){\n float t=u.x;vec2 uv=st,p=sceneXY(uv,u);\n float levelBase=log2(u.y*fit(u)/2160.);\n vec3 col=textureLod(hdrTex,vec2(uv.x,1.-uv.y),0.).rgb/ctrl.w;\n vec3 bloom=vec3(0.);\n for(int i=0;i<5;i++){\n float l=2.08+levelBase+float(i)*1.34;\n vec3 b=textureLod(hdrTex,vec2(uv.x,1.-uv.y),l).rgb/ctrl.w;\n bloom+=max(vec3(0),b-.041)*smoothstep(vec3(.042),vec3(.209),b)*(.226-.020*float(i));\n }\n col+=bloom;\n Cam c=camera(t);\n float lead=trailHead(t);\n float a=orbit(lead,t,ctrl.x);\n float radius=ribbonRadius(lead);\n vec3 tip=vec3(radius*cos(a),.071+lead*(apex-.071),radius*sin(a));\n float hot=1.-smt(5.74,5.97,t);\n vec3 top=vec3(0,apex,0);\n vec2 delta=p-project(top,c);\n float lit=smt(5.60,5.82,t);\n float sparkle=.51*pulse((t+ctrl.z-5.793)*5.31)+.054*pow(.5+.5*cos((t+ctrl.z)*2.21),9.)+.105*pow(.5+.5*cos((t+ctrl.z-5.795)*TAU/8.006),200.)*smt(6.,7.,t+ctrl.z);\n if(hot>.001)col+=lens(p-project(tip,c),.058+.016*buildAccent(t))*vec3(2.8,1.75,.8)*hot*(1.+.32*buildAccent(t))*(.28+.72*smt(-.33,.25,tip.z));\n if(lit>.001){\n float R=.0245*(1.+.24*sparkle+.034*cos(4.18*(t+ctrl.z)));\n col+=starMask(delta,R)*lit*vec3(5.8,5.4,4.9);\n col+=lit*lens(delta,.097+sparkle*.146)*vec3(1.57,1.47,1.39)*(1.+3.*sparkle);\n col+=lit*vec3(.121,.11,.07)*pulse(length(delta)/.034);\n }\n float glide=fract((t+ctrl.z-5.795)/8.006);\n float sweepGain=smt(5.9,6.7,t+ctrl.z)*smt(.0,.06,glide)*(1.-smt(.91,1.,glide));\n float turn=orbit(glide,t,ctrl.x);\n vec3 glowPos=vec3(ribbonRadius(glide)*cos(turn),.071+glide*(apex-.071),ribbonRadius(glide)*sin(turn));\n if(sweepGain>.001)col+=lens(p-project(glowPos,c),.032)*vec3(1.21,.83,.32)*sweepGain*(.038+.962*smt(-.04,.16,glowPos.z));\n float vignette=1.-.40*smt(.28,1.04,length((p-vec2(.02,.51))*vec2(1.+.5*portrait(u),1.)));\n col*=vignette;\n vec3 mapped=col*(1.+col*.116)/(1.+col);\n col=pow(saturate(mapped),vec3(1./2.2));\n float portraitWeight=portrait(u);\n if(uv.x<.52&&ctrl.y>.5){\n float scanline=uv.y*mix(61.,82.,portraitWeight)-1.+(u.w>.5?mod(t*3.45+ctrl.z*3.45,169.):t*3.45); if(u.w>.5)scanline=fract(scanline/169.)*169.;\n float x=uv.x*mix(246.,132.,portraitWeight)-5.;\n vec2 coords=vec2(x*17.,scanline*46.)/vec2(1280.,8192.);\n vec4 st=texture(letters,coords);\n float fade=smt(.005,.064,uv.y)*(1.-smt(.844,.983,uv.y))*(1.-smt(.228,.296,uv.x))*smt(.014,.026,uv.x);\n float fadeNarrow=smt(.013,.075,uv.y)*(1.-smt(.35,.622,uv.y))*(1.-smt(.246,.463,uv.x))*smt(.017,.047,uv.x);\n fade=mix(fade,fadeNarrow*.48,portraitWeight);\n fade*=.39*max(.32,1.-.92*dot(col,vec3(.33)));\n col=col*(1.-fade*st.a)+st.rgb*fade;\n }\n float dither=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;\n result=vec4(vec3(col+dither*.0047),1.);\n}", "quad.vert": "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nuniform vec4 u;\nuniform vec4 ctrl;\nfloat saturate(float x){return clamp(x,0.,1.);}\nvec3 saturate(vec3 x){return clamp(x,0.,1.);}\nout vec2 st;\nvoid main(){\n vec2 v=vec2((gl_VertexID<<1)&2,gl_VertexID&2);\n st=vec2(v.x,1.-v.y);gl_Position=vec4(v*2.-1.,0.,1.);\n}", "sky.frag": "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nuniform vec4 u;\nuniform vec4 ctrl;\nfloat saturate(float x){return clamp(x,0.,1.);}\nvec3 saturate(vec3 x){return clamp(x,0.,1.);}\nconst float TAU=6.28318530718;\nconst float AR=1.77777778;\nconst float focal=1.21;\nconst float apex=4.34;\nconst vec3 frost=vec3(.64,.86,1.26);\nconst vec3 amber=vec3(1.45,.67,.14);\nconst vec3 ivory=vec3(1.21,1.0,.65);\nconst vec3 pearl=vec3(.94,1.02,1.12);\nfloat smt(float a,float b,float x){return smoothstep(a,b,x);}\nfloat pulse(float x){return exp(-x*x);}\nfloat sq(float x){return x*x;}\nvec2 rotate(vec2 v,float a){float c=cos(a),s=sin(a);return vec2(c*v.x-s*v.y,s*v.x+c*v.y);}\nstruct Cam{float H,D,Y,X;};\nCam camera(float t){\n Cam c;\n c.D=7.7-.34*smt(0.,6.,t);\n c.H=.308;c.Y=1.02;c.X=0.;\n return c;\n}\nvec2 project(vec3 p,Cam c){\n return vec2(c.X,c.H)+(p.xy-vec2(0,c.Y))*focal/max(.018,c.D-p.z);\n}\nfloat portrait(vec4 u){return 1.-smt(.56,1.74,u.z/u.y);}\nfloat fit(vec4 u){return mix(1.,min(.828,1.515*u.z/u.y),portrait(u));}\nvec2 viewXY(vec2 uv,vec4 u){return vec2((uv.x-.5)*u.z/u.y,1.-uv.y);}\nvec2 sceneXY(vec2 uv,vec4 u){\n vec2 v=viewXY(uv,u);v.x+=.025*portrait(u)*u.z/u.y;\n return (v-vec2(0.,.50+.004*portrait(u)))/fit(u)+vec2(0.,.5);\n}\nvec2 onScreen(vec2 p,vec4 u){\n return (p-vec2(0.,.5))*fit(u)+vec2(-.025*portrait(u)*u.z/u.y,.5+.004*portrait(u));\n}\n\n// One continuous orbit. The rising light and its afterglow share a single curve.\n// The music is the clock. Four front passes of the leading spark mark the build.\nfloat buildAccent(float t){\n return .72*pulse((t-.255)*11.)+.74*pulse((t-1.46)*9.)+\n  pulse((t-2.79)*8.)+.88*pulse((t-3.79)*8.)+\n  pulse((t-4.79)*9.)+.54*pulse((t-5.30)*11.)+.84*pulse((t-5.55)*13.);\n}\nfloat trailHead(float t){\n float a=saturate(t/5.79);\n return saturate(.029+.971*a+.012*sin(3.141593*a)-.0041*sin(a*TAU*4.));\n}\nfloat orbit(float h,float t,float yaw){return TAU*(3.76*h+t/15.)+.88+yaw;}\nfloat ribbonRadius(float h){return 1.55*pow(1.-h,.854)+.022*(1.-h*h);}\n\nin vec2 st;out vec4 result;\nvoid main(){\n float t=u.x,now=t+ctrl.z;\n vec2 p=sceneXY(st,u);\n vec2 b=project(vec3(0.,.055,0.),camera(t));\n float d=b.y-p.y;\n float center=exp(-sq(p.x*2.5)-sq((p.y-.43)*1.72));\n vec3 co=vec3(.00039,.00091,.00312)+center*vec3(.00082,.00197,.0065);\n // A shallow pool of reflected light. No horizon line.\n float ground=exp(-sq(p.x*2.95)-sq(d*21.));\n float fall=exp(-sq(p.x*5.6)-sq(d*89.));\n float wave=sin(726.*d+.88*sin(42.*p.x+d*165.+now*.65)+now*.36);\n float ripple=.25+.75*sq(.5+.5*wave)*sq(.62+.38*sin(76.*p.x-233.*d-now*.45));\n float veil=exp(-sq(p.x*7.4)-sq(d*9.7))*smt(-.006,.032,d);\n float gleam=exp(-sq(p.x*22.5)-sq(d*8.8));\n co+=vec3(.008,.018,.042)*(ground*.63+veil*.52);\n co+=vec3(.087,.051,.024)*(fall*.64+(.14+.34*ripple)*veil*(1.+gleam));\n result=vec4(vec3(co*ctrl.w),1.);\n}", "star.frag": "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nuniform vec4 u;\nuniform vec4 ctrl;\nfloat saturate(float x){return clamp(x,0.,1.);}\nvec3 saturate(vec3 x){return clamp(x,0.,1.);}\nin vec3 radiance;in float gleam;out vec4 result;\nvoid main(){\n vec2 d=abs(vec2(gl_PointCoord)*2.-1.);\n float r2=dot(d,d);\n float f=exp2(-14.*r2)+.072*exp2(-4.9*r2);\n if(gleam>0.){\n float streak=exp2(-62.*min(d.x,d.y)-5.*max(d.x,d.y));\n float diagonal=exp2(-52.*abs(d.x-d.y)-7.*(d.x+d.y));\n f=mix(f,exp2(-103.*r2)+.139*exp2(-9.*r2)+1.04*streak+.33*diagonal,gleam);\n }\n result=vec4(radiance*f,0.);\n}", "star.vert": "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nuniform vec4 u;\nuniform vec4 ctrl;\nfloat saturate(float x){return clamp(x,0.,1.);}\nvec3 saturate(vec3 x){return clamp(x,0.,1.);}\nconst float TAU=6.28318530718;\nconst float AR=1.77777778;\nconst float focal=1.21;\nconst float apex=4.34;\nconst vec3 frost=vec3(.64,.86,1.26);\nconst vec3 amber=vec3(1.45,.67,.14);\nconst vec3 ivory=vec3(1.21,1.0,.65);\nconst vec3 pearl=vec3(.94,1.02,1.12);\nfloat smt(float a,float b,float x){return smoothstep(a,b,x);}\nfloat pulse(float x){return exp(-x*x);}\nfloat sq(float x){return x*x;}\nvec2 rotate(vec2 v,float a){float c=cos(a),s=sin(a);return vec2(c*v.x-s*v.y,s*v.x+c*v.y);}\nstruct Cam{float H,D,Y,X;};\nCam camera(float t){\n Cam c;\n c.D=7.7-.34*smt(0.,6.,t);\n c.H=.308;c.Y=1.02;c.X=0.;\n return c;\n}\nvec2 project(vec3 p,Cam c){\n return vec2(c.X,c.H)+(p.xy-vec2(0,c.Y))*focal/max(.018,c.D-p.z);\n}\nfloat portrait(vec4 u){return 1.-smt(.56,1.74,u.z/u.y);}\nfloat fit(vec4 u){return mix(1.,min(.828,1.515*u.z/u.y),portrait(u));}\nvec2 viewXY(vec2 uv,vec4 u){return vec2((uv.x-.5)*u.z/u.y,1.-uv.y);}\nvec2 sceneXY(vec2 uv,vec4 u){\n vec2 v=viewXY(uv,u);v.x+=.025*portrait(u)*u.z/u.y;\n return (v-vec2(0.,.50+.004*portrait(u)))/fit(u)+vec2(0.,.5);\n}\nvec2 onScreen(vec2 p,vec4 u){\n return (p-vec2(0.,.5))*fit(u)+vec2(-.025*portrait(u)*u.z/u.y,.5+.004*portrait(u));\n}\n\n// One continuous orbit. The rising light and its afterglow share a single curve.\n// The music is the clock. Four front passes of the leading spark mark the build.\nfloat buildAccent(float t){\n return .72*pulse((t-.255)*11.)+.74*pulse((t-1.46)*9.)+\n  pulse((t-2.79)*8.)+.88*pulse((t-3.79)*8.)+\n  pulse((t-4.79)*9.)+.54*pulse((t-5.30)*11.)+.84*pulse((t-5.55)*13.);\n}\nfloat trailHead(float t){\n float a=saturate(t/5.79);\n return saturate(.029+.971*a+.012*sin(3.141593*a)-.0041*sin(a*TAU*4.));\n}\nfloat orbit(float h,float t,float yaw){return TAU*(3.76*h+t/15.)+.88+yaw;}\nfloat ribbonRadius(float h){return 1.55*pow(1.-h,.854)+.022*(1.-h*h);}\n\nout vec3 radiance;out float gleam;\nfloat fwRand(uint x) {\n    x ^= x >> 16u;\n    x *= 0x7feb352du;\n    x ^= x >> 15u;\n    x *= 0x846ca68bu;\n    x ^= x >> 16u;\n    return float(x >> 8u) * (1. / 16777216.);\n}\n\nvec2 fwUnit(float a) { return vec2(cos(a),sin(a)); }\n\nvec2 fwBallistic(vec2 v, float moment, float drag, float gravity, float wind) {\n    float m2=moment*moment;\n    return v*(1.-exp(-drag*moment)) + vec2(wind, -gravity)*m2;\n}\n\nvec2 fwFlight(float u, float dx, float dist) {\n    return vec2(dx*u + 0.004*sin(u*8.)*u, -dist*u*(.65+.35*u));\n}\n\nvoid fireworks(uint i, float clockT,float wide, inout vec2 pos, inout float size, inout vec3 color, inout float glint) {\n    if(clockT<9.03)return;\n    float now=mod(clockT-9.03,20.)+9.03;\n    float verse=0.,at=9.794;\n    if(now>=13.02){at=13.798;verse=1.;}\n    if(now>=17.04){at=17.803;verse=2.;}\n    if(now>21.9)return;\n    float t=14.25+(now-at);\n    if(i>=120000u || t<13.5 || t>17.8) return;\n    uint slot=i/20000u, localID=i-slot*20000u;\n    vec4 shell;\n    uint tint;\n    {\n        switch(slot) {\n            case 0u: shell=vec4(14.25,-.453,.68,.209); tint=0u; break;\n            case 1u: shell=vec4(14.75, .47,.783,.161); tint=1u; break;\n            case 2u: shell=vec4(15.26,-.668,.795,.111); tint=3u; break;\n            case 3u: shell=vec4(15.75, .661,.819,.111); tint=2u; break;\n            case 4u: shell=vec4(15.70, .445,.720,.222); tint=1u; break;\n            default: shell=vec4(16.01,-.451,.714,.235); tint=0u; break;\n        }\n    }\n    if(verse>.5){\n       float v=fwRand(uint(verse)*101u+slot*7u);\n       if((verse==1.||verse==4.||verse==6.)&&(slot==2u||slot==3u))return;\n       if((verse==2.||verse==6.)&&slot>=4u)return;\n       if(verse>.5)shell.z+=.006;\n       shell.y+=(v-.5)*.079;\n       shell.z+=.059*sin(2.73*verse+float(slot)*1.41);\n       shell.w*=.83+.24*fwRand(11u*uint(verse)+slot*43u);\n       shell.x+=.0*v;\n       if(verse==3.||verse==8.)shell.x-=.16;\n       tint=(tint+uint(verse))%4u;\n       if(verse==3.||verse==8.)tint=slot==0u?0u:slot==1u?1u:tint;\n    }\n    if(shell.y>0.){shell.z=max(.778,shell.z);shell.w=min(.166,shell.w);}\n    float age=t-shell.x, radius=shell.w*.89;\n    vec2 origin=shell.yz;\n    if(age<-.82 || age>1.80) return;\n    bool willow=tint==0u;\n    uint seed=(slot+8u)*172397u+2611u+uint(verse)*44717u;\n    uint id=seed+localID*7u;\n    const vec3 amber=vec3(1.,.35,.063);\n    const vec3 champagne=vec3(1.,.66,.29);\n    const vec3 frost=vec3(.70,.85,1.);\n    vec3 dye=willow ? vec3(1.,.49,.105) :\n               tint==1u ? vec3(1.,.32,.36) :\n               tint==2u ? vec3(.32,.65,1.) : vec3(.53,.67,1.);\n    float balance=clamp(radius*4.15,.48,1.);\n    float cutoff=.414;\n    float g=0., s=0.;\n    vec2 p=origin;\n    vec3 col=vec3(0.);\n    if(localID>=19000u) {\n        // A persistent tapered train. Flecks have fixed birth times so they detach\n        // from the moving head, fall, and fade without crawling up the wake.\n        uint j=localID-19000u;\n        if(age>.34) return;\n        float drift=(.12+.085*fwRand(seed))*sign(-origin.x);\n        float height=origin.y-cutoff+.02;\n        float rise=.702;\n        if(age < -rise) return;\n        float u=max(0.,-age/rise);\n        if(j==0u) {\n            if(age>0.) return;\n            p+=fwFlight(u,drift,height);\n            s=32.;\n            g=1.;\n            col=8.*vec3(1.,.80,.45);\n        } else if(j<460u) {\n            float dt=(float(j)+fwRand(id)*.85)/460.;\n            float a=u+.39*dt;\n            p+=fwFlight(a,drift,height);\n            p.x+=.00042*sin(94.*a)+(.0004+.002*dt)*(fwRand(id+2u)-.5);\n            s=7.3-3.*dt;\n            col=mix(champagne,amber,dt)*(.87*exp(-8.4*dt-22.*max(age,0.)));\n        } else {\n            float birth=-rise*(float(j-460u)+fwRand(id))/540.;\n            float dt=age-birth;\n            if(dt<0. || dt>.30) return;\n            p+=fwFlight(-birth/rise,drift,height);\n            p+=vec2(.073*(fwRand(id+1u)-.5),.085*fwRand(id+2u)-.23*dt)*dt;\n            s=3.5+7.*fwRand(id+3u);\n            col=mix(amber,champagne,fwRand(id+5u))*(1.5*exp(-dt*13.)*fwRand(id+4u));\n        }\n    } else if(age<0.) {\n        return;\n    } else if(localID<16128u) {\n        // Equal-area sampling of a shell in depth, with a smaller counter-colour pistil.\n        uint branch=localID/112u, j=localID-branch*112u;\n        bool core=branch>=108u;\n        uint b=seed+branch*113u;\n        float z=2.*((float(core ? branch-108u : branch)+fwRand(b))/(core ? 36. : 108.)) - 1.;\n        float angle=2.39996323*float(branch)+.29*(fwRand(b+1u)-.5)+float(slot)*1.687;\n        float r=fwRand(b+2u), r1=fwRand(b+3u), hot=fwRand(b+4u);\n        float life=(willow ? 1.34+.45*r : .99+.49*r)*(core ? .715 : 1.);\n        if(age>life) return;\n        vec2 dir=fwUnit(angle);\n        float speed=(.916+.17*fwRand(b+5u))*(core ? .458 : 1.);\n        vec2 v=dir*(speed*radius*sqrt(max(0.,1.-z*z))*(1.+.09*z));\n        float drag=(willow ? 2.73 : 3.18) * (.87+.29*r1);\n        float gravity=radius*(.159+.043*fwRand(b+6u));\n        float wind=radius*(.041+.019*fwRand(b+7u));\n        float fade=1.-smoothstep(life*.60,life,age);\n        float spin=fwRand(b+8u)*6.283185;\n        float flashLevel=.65+.35*cos(age*(11.+9.*r1)+spin);\n        vec3 body=core ? (tint==2u ? champagne : frost) : dye;\n        if(!core && hot>.84) body=champagne;\n        if(!core && hot<.13) body=frost;\n        vec3 head=mix(body, vec3(1.,.94,.78),.11+.21*r1);\n        if(j==0u) {\n            p+=fwBallistic(v,age,drag,gravity,wind);\n            s=(8.5+7.*hot)*(1.+.15*z);\n            col=head*((1.5+3.2*r)*(.49+.51*flashLevel));\n            if(hot>.88 && flashLevel>.87) {\n                g=smoothstep(.87,.993,flashLevel);\n                s+=g*21.;\n            }\n        } else {\n            // Parameterise tails in travelled distance rather than time. This keeps\n            // line density steady over the first, fastest part of the explosion.\n            float u=(float(j)-.56+.80*fwRand(id))*(1./111.5);\n            float span=min(age,(willow ? .68 : .455)*(.57+.80*hot));\n            float trail=u*(.53+.47*u);\n            float dist=mix(exp(-drag*age),exp(-drag*(age-span)),trail);\n            float sampleAge=-log(max(dist,.00001))/drag;\n            float lag=age-sampleAge;\n            p+=fwBallistic(v,sampleAge,drag,gravity,wind);\n            vec2 normal=vec2(-dir.y,dir.x);\n            p+=normal*(.004*radius*(sin(18.*sampleAge+spin)-sin(spin))*sampleAge);\n            p+=.0026*vec2(fwRand(id+1u)-.5,fwRand(id+2u)-.5)*(.16+2.*lag);\n            p.y-=gravity*lag*(lag+.35*sampleAge);\n            float sparks=fwRand(id+3u);\n            float twinkle=.75+.25*sin(32.*age+6.283185*fwRand(id+4u));\n            vec3 tail=willow? amber : mix(amber,body,.32);\n            vec3 paint=mix(body,tail,smoothstep(.04,.77,u));\n            float light=exp(-(willow ? 1.79 : 2.64)*u)*(1.-smoothstep(.74,1.,u));\n            float spread=exp(-1.55*age)*(.42+.58*smoothstep(0.,.24,age));\n            s=(4.1+4.1*sparks)*(1.-.21*u);\n            col=paint*((.15+.64*hot)*light*(.16+1.64*sparks*sparks)*twinkle*(spread+.12));\n            if(sparks>.953) {\n                s+=3.;\n                col+=mix(champagne,head,.3)*light*twinkle*twinkle*.52;\n            }\n        }\n        col*=fade*(core ? .66 : 1.)*(.77+.23*flashLevel);\n    } else if(localID<18688u) {\n        // Thirty-two tiny secondary bursts. Each seed splits in eight directions.\n        uint k=localID-16128u;\n        uint m=seed+90001u+(k/80u)*37u;\n        uint strand=(k/10u)%8u;\n        float delay=.396+fwRand(m)*.42;\n        float elapsed=age-delay;\n        if(elapsed<0. || elapsed>.61) return;\n        float a=float(k/80u)*2.399963+float(slot)*1.44;\n        float spread=radius*(.42+.48*fwRand(m+1u));\n        vec2 v=fwUnit(a)*spread;\n        vec2 v2=fwUnit(6.283185*(float(strand)+fwRand(m+strand+7u)*.72)*.125+fwRand(m+6u)*3.);\n        float reach=radius*(.082+.080*fwRand(m+strand+24u));\n        float lag=float(k%10u)*.0105;\n        float q=elapsed-lag;\n        if(q<0.) return;\n        p+=fwBallistic(v,delay+q*.67,2.78,.165*radius,.042*radius);\n        p+=fwBallistic(v2*reach,q,5.9,.228*radius,0.);\n        float energy=(1.-smoothstep(.072,.59,elapsed))*exp(-lag*21.);\n        s=(lag==0. ? 8.9 : 5.2)+2.*fwRand(id);\n        col=(tint==2u ? frost : champagne)*energy*(lag==0. ? 1.15 : .34);\n    } else {\n        uint j=localID-18688u;\n        if(age>.81) return;\n        if(j<2u) {\n            if(age>.35) return;\n            g=j==0u?1.:0.;\n            s=j==0u ? 132. : 219.;\n            col=(j==0u ? 5.6 : .56)*mix(champagne,dye,.39)*exp(-age*22.);\n        } else {\n            vec2 v=fwUnit(6.283185*fwRand(id))*radius*(.023+.345*fwRand(id+1u));\n            p+=fwBallistic(v,age,4.42,.43*radius,.097*radius);\n            float life=.19+.62*fwRand(id+2u);\n            if(age>life) return;\n            s=4.+7.*fwRand(id+3u);\n            col=mix(champagne,amber,age)*(.27+.48*fwRand(id+4u))*(1.-smoothstep(.06,life,age));\n        }\n    }\n    float weight=smoothstep(cutoff,cutoff+.048,p.y)*(.58+.42*smoothstep(-.72,-.47,p.x));\n    weight*=1.-smoothstep(17.1,17.74,t);\n    vec2 pocket=vec2(origin.x*.36,origin.x>0.?.865+.21*(origin.y-.76):.793+.32*(origin.y-.68));\n    pocket.x=clamp(pocket.x,-.213,.213);\n    pos=mix(p,pocket+(p-origin)*.397,wide);\n    size=s*mix(.72,1.,balance);\n    color=col*(balance*weight);\n    glint=g;\n}\n\nfloat rnd(uint k){k^=k>>16u;k*=0x7feb352du;k^=k>>15u;k*=0x846ca68bu;k^=k>>16u;return float(k>>8u)*(1./16777216.);}\nvec2 unit2(float a){return vec2(cos(a),sin(a));}\nfloat blink(float t,float r){return pow(.5+.5*sin(t*(3.+r*5.3)+r*941.),11.);}\nvec3 ice(float f){return mix(vec3(.23,.52,1.34),vec3(1.1,1.12,1.17),sqrt(f));}\nvoid main(){\n uint id=uint(gl_VertexID);\n float t=u.x;Cam c=camera(t);vec2 p=vec2(0.);vec3 color=vec3(0.);float s=0.,g=0.;\n vec4 q=vec4(rnd(id+51u),rnd(id+2000111u),rnd(id+514361u),rnd(id+916003u));\n vec4 r=vec4(rnd(id+82061u),rnd(id+211399u),rnd(id+870211u),rnd(id+610103u));\n float wide=portrait(u);float B=blink(t+ctrl.z,r.x);\n float now=t+ctrl.z, lead=trailHead(t);\n if(id<19000u){\n   p=vec2((q.x-.5)*u.z/u.y,q.y);\n   float m=pow(r.y,14.);\n   color=mix(ice(q.z),ivory,smt(.78,1.,q.w))*(.068+.095*q.y+.28*m+.44*B);\n   s=2.24+1.95*r.w+4.47*m;\n   if(r.z>.975){g=.34+.61*B;s+=5.+19.*B;color*=1.5;}\n }else if(id<80000u){\n bool band=id>=69000u;\n float h=band?q.y:1.-pow(1.-q.y,.595);\n float baseangle=TAU*q.x+TAU*t/15.;\n vec3 pos;\n float stroke=0.;\n if(!band){\n // Each bough carries a plume of individual needles.\n float ring=floor(h*12.);float k=(ring+.46)/12.;\n float count=round(9.+11.*(1.-k));\n float branch=floor(q.x*count);\n float angle=branch*TAU/count+ring*2.39996+TAU*t/15.;\n float along=pow(q.z,.51);\n angle+=(r.w-.5)*(.37-.24*along)+.116*sin(5.*along+ring+branch);\n float radius=1.428*pow(1.-k,.84)*(.105+.895*along)*(.868+.176*rnd(uint(27.*ring+branch)));\n float elev=k+(.139*(1.-along)-.031*along)*pow(1.-k,.63)+(.022+.025*along)*(r.y-.5)*pow(1.-k,.32);\n elev+=.014*sin(along*5.2+branch*.72+ring*1.33)*along+.027*pow(along,10.)*(1.-k);\n if(q.w<.145){\n radius=1.31*pow(1.-h,.82)*sqrt(q.z)*(1.+(r.y-.5)*.19);elev=h;angle=baseangle;\n }\n h=saturate(elev);\n float a=angle+ctrl.x+.019*sin((t+ctrl.z)*2.+r.y*TAU);\n pos=vec3(radius*cos(a),.098+h*(apex-.125),radius*sin(a));\n // The outermost points sketch the silhouette before filling each bough.\n float ahead=lead-h;\n float settle=smt(-.197+.096*r.z,-.024+.017*r.z,ahead);\n float shine=smt(-.265+.141*r.z,-.033+.027*r.z,ahead);\n float ff=sin(settle*3.141592);\n float ra=(1.-settle)*(.22+.98*q.z)+ff*.28;\n float rot=a+2.04*(1.-settle);\n pos.xz=rotate(pos.xz,2.27*(1.-settle))*(.47+.53*settle)+ra*unit2(rot);\n pos.y+= (1.-settle)*(.52*r.w-.71)+ff*(.12+.22*q.z);\n if(r.y>.91){\n   pos=vec3(radius*cos(a),.098+h*(apex-.125),radius*sin(a));\n   shine=max(shine,.077+.10*B);\n }\n float d=.65+.35*sin(15.*h-3.2*(t+ctrl.z));\n float core=pow(q.z*r.w,4.);\n float rime=smt(.79,.99,along)*smt(.32,.79,q.w);\n float needle=pow(.5+.5*cos(21.*along+branch*.73+ring*.9),5.);\n float amount=.028+.13*along+.95*core+B*(.38+1.17*d)+.135*needle*along+.39*rime;\n amount*=.76+.28*along;\n color=mix(ice(q.w),pearl,.37)*amount*shine;\n float gold=smt(-.063,.091,ahead);\n color=mix(color,mix(vec3(1.28,.83,.47),vec3(.72,1.11,1.56),q.w)*amount*shine,.86*gold);\n if(q.w>.92)color=ivory*amount*shine;\n if(r.y>.988)color=vec3(1.17,.76,.83)*amount*shine;\n color*=1.+1.27*gold*exp(-h*11.);\n float frontness=smt(-.53,.63,pos.z);\n color*=.56+.80*frontness;\n color*=.68+.555*smt(.39,.985,along);\n color=mix(color,vec3(.85,1.05,1.43)*amount*shine*(.26+1.21*frontness),.83*rime);\n color*=.92+.12*cos(ring*2.21+branch*1.655);\n color*=mix(vec3(.55,.79,1.1),vec3(1.11,1.02,.95),frontness);\n s=2.82+1.28*q.w+6.12*core+1.29*B+.93*gold;\n if(r.z>.983){g=.28+.71*B;s+=6.5+23.*B;color*=2.07;}\n if(r.y>.968&&r.z<.93){s+=4.3+11.*B;color*=.61+1.09*B;}\n }else{\n float a=orbit(h,t,ctrl.x);\n float dev=pow(r.w,4.);\n float spread=.011+dev*.141;\n float radius=ribbonRadius(h)+spread*(q.z-.5);\n float strand=r.z<.62?0.:(r.z<.83?-.056:.082)*sin(36.*h+2.1*(t+ctrl.z));\n pos=vec3(radius*cos(a),.071+h*(apex-.071)+strand+(r.x+r.y-1.)*spread,radius*sin(a));\n float front=smoothstep(-.29,.18,pos.z);\n stroke=(.104+.896*front)*smt(-.006,.005,lead-h);\n color=mix(vec3(1.85,.51,.041),vec3(1.79,1.08,.37),q.x)*stroke*(.37+1.32*B+.51*r.y);\n // A pin of warm light travels up the garland while the entire tree turns.\n float phase=fract((now-5.795)/8.006);\n float march=smt(5.9,6.7,now)*smt(.0,.056,phase)*(1.-smt(.90,1.,phase));\n float run=march*pulse((phase-h)*23.);\n float pin=march*pulse((phase-h)*143.);\n color=mix(color,vec3(2.5,1.89,.87)*stroke,.39*run);\n color*=.87+.31*run+.72*pin;\n s=4.32+5.32*sq(q.x)+1.64*B+.84*run+2.15*pin;\n if(q.z>.967){g=.4+.6*B;s+=7.+20.*B;color*=1.65;}\n }\n p=project(pos,c);\n float z=c.D-pos.z;\n float mag=clamp(8./max(.05,z),.71,24.);\n s*=pow(mag,.85);\n color*=smt(.08,.68,z);\n float accent=buildAccent(t);\n color*=1.+(.11+.41*pulse((h-lead)*11.))*accent;\n s*=1.+.041*accent;\n }else if(id<88000u){\n // Broken elliptical arcs of pale gold and ice under the tree.\n float a=TAU*q.y+now*(.27+.09*q.z);\n float rad=1.31+.17*floor(r.z*3.)+.042*sin(4.*a+now*.92)+.16*(q.x-.5)*(.32+2.2*sq(r.y));\n if(r.z>.60)rad=pow(q.x,.88)*3.37;\n vec3 pos=vec3(rad*cos(a),.022+.055*pow(q.z,5.),rad*sin(a)*.88);\n p=project(pos,c);\n float stream=.5+.5*sin(a*3.+now*.7+r.z*3.);\n s=2.3+4.7*sq(q.w)+B*3.;\n color=mix(frost,ivory,q.w)*(.088+.23*q.z+1.11*B)*(.17+.83*sq(stream))*(1.-smt(1.82,3.36,rad));\n if(r.x>.966){g=.41+.54*B;s+=B*24.;}\n }else if(id<90800u){\n // Sparks peel off the moving tip and slow to a stop.\n float delay=.005+.52*sq(q.x);\n float h=trailHead(t-delay);\n float a=orbit(h,t,ctrl.x);\n float radius=ribbonRadius(h);\n float k=.005+.30*delay*(.39+1.52*sq(r.w));\n vec3 pos=vec3(radius*cos(a),.071+h*(apex-.071),radius*sin(a));\n pos+=k*(r.xyz*2.-1.);\n pos.y-=.28*sq(delay);\n p=project(pos,c);\n s=3.2+6.2*sq(q.y)+3.4*B;\n color=mix(amber,ivory,r.w)*(.47+.64*B)*(1.-smt(.04,.52,delay))*(.15+.85*smt(-.19,.12,pos.z))*(1.-smt(5.79,5.991,t));\n if(q.z>.969){g=.47+.53*B;s+=9.+18.*B;}\n }else if(id<92600u){\n // Fine snow at different distances. Slow, with no close fly-through.\n float z=pow(q.z,5.);\n float drift=now*(.009+.043*z);\n p=vec2((fract(q.x+drift*.15+.009*sin(r.y*8.+now*(.24+q.z*.35)))-.5)*u.z/u.y,fract(q.y-drift)*1.08-.04);\n s=2.5+z*(5.+q.w*9.);\n color=frost*(.024+.126*r.z+.17*B)*(.68+.32*sin(q.w*TAU+now));\n if(q.z>.982){s*=1.71;color*=.31;}\n }else if(id<133000u){\n // Inverted boughs broken into horizontal sparkles by the surface.\n float h=.013+.43*sq(q.y);\n float a=orbit(h,t,ctrl.x);\n float d=pow(q.z,3.);\n float rad=ribbonRadius(h)*(.28+.72*sqrt(q.w));\n if(r.z>.73){rad=ribbonRadius(h);a+=.041*(r.y-.5);}\n else a=q.x*TAU+TAU*t/15.+ctrl.x;\n vec3 pos=vec3(rad*cos(a),-.01-h*3.45,rad*sin(a));\n p=project(pos,c);\n p.x+=(.009+.14*h)*(.47*sin(p.y*611.+now*.93)+r.y-.5);\n float attenuation=smt(-.01,.092,lead-h)*(1.-smt(.01,.43,h))*(.31+.69*smt(-.6,.5,pos.z));\n s=3.2+5.7*r.w+6.6*d;\n color=mix(frost,ivory,smt(.39,.72,r.z))*(.016+.176*B+.055*q.z)*attenuation*smt(-.02,.058,p.y);\n }else{\n fireworks(id-133000u,now,wide,p,s,color,g);\n p.x*=min(1.,u.z/u.y/.5625);\n s*=1.35;color*=1.77;\n if(p.x>0.)color*=smt(mix(.582,.772,wide),mix(.665,.832,wide),p.y);\n }\n if((id>=19000u&&id<90800u)||(id>=92600u&&id<133000u)){\n  p=onScreen(p,u);s*=fit(u);\n }else if(id>=133000u){\n  s*=mix(1.,.592,wide);color*=mix(1.,.81,wide);\n }else{\n  color*=1.-.41*wide;s*=mix(1.,.78,wide);\n }\n if(s<.05||max(color.r,max(color.g,color.b))<.001||abs(p.x)>.5*u.z/u.y+.088||abs(p.y-.5)>.61){\n gl_Position=vec4(3.,3.,0.,1.);gl_PointSize=1.;gleam=0.;radiance=vec3(0.);return;\n }\n float sz=s*u.y/2160.;\n color*=min(1.,sq(sz/2.22));\n gl_Position=vec4(p.x*(2.*u.y/u.z),p.y*2.-1.,0.,1.);\n gl_PointSize=max(2.22,sz);radiance=color*ctrl.w;gleam=g;\n}", "touch.vert": "#version 300 es\nprecision highp float;\nprecision highp int;\nuniform vec4 u,ctrl,gesture;\nout vec3 radiance;\nout float gleam;\nfloat random1(uint x) {x^=x>>16u;x*=0x7feb352du;x^=x>>15u;x*=0x846ca68bu;x^=x>>16u;return float(x>>8u)*(1./16777216.);}\nvoid main(){\n uint id=uint(gl_VertexID);\n float t=gesture.z;\n uint seed=uint(abs(gesture.w)*4095.);\n float a=random1(seed+id*37u),b=random1(seed+id*99u),c=random1(seed+id*141u);\n vec2 p=gesture.xy;\n float size=0.;\n gleam=0.;\n vec3 hue=mix(vec3(.61,1.35,2.5),vec3(2.1,1.35,.48),a);\n if(gesture.w<0.){\n   float s=b*6.283185;\n   p+=vec2(cos(s),sin(s))*(.003+t*.086)*a+vec2(t*.013,-t*t*.1);\n   size=(5.+10.*c)*(1.-smoothstep(.11,.57,t));\n   radiance=hue*(1.-smoothstep(.02,.5,t))*(.45+c);\n   if(id==0u){gleam=1.;size=48.*exp(-12.*t);radiance=vec3(2.9,2.4,1.27);}\n }else{\n   uint beam=id/46u,tail=id%46u;\n   float m=random1(seed+beam*83u);\n   float theta=float(beam)*2.399963+.046*m;\n   float d=float(tail)/46.;\n   float tau=max(.001,t-min(.48,t*.96)*d);\n   float z=random1(beam*57u+seed)*2.-1.;\n   float rad=(.135+.086*m)*sqrt(1.-z*z)*(1.-exp(-3.15*tau));\n   p+=vec2(cos(theta),sin(theta))*rad+vec2(.008,-.065)*tau*tau+vec2(a-.5,b-.5)*(.001+.009*d);\n   float v=gesture.w;\n   hue=v<.25?vec3(.6,1.36,3.2):v<.5?vec3(4.,.62,1.25):v<.75?vec3(3.8,1.88,.48):vec3(.52,2.6,1.63);\n   if(m>.8)hue=vec3(2.5,2.4,2.16);\n   size=tail==0u?17.+9.*m:5.+6.*c;\n   float end=1.-smoothstep(.63+.19*m,1.07+m*.39,t);\n   radiance=hue*end*exp(-2.3*d)*(.38+.62*a)*(.65+.35*cos(25.*t+b*19.));\n   if(tail==0u){gleam=.31+.45*c;radiance*=2.;}\n   if(id==0u){size=141.*exp(-6.*t);gleam=1.;radiance=vec3(7.5,5.1,3.8);}\n }\n float shrink=mix(.63,1.,smoothstep(.56,1.74,u.z/u.y));p=gesture.xy+(p-gesture.xy)*shrink;\n radiance*=ctrl.w;gl_PointSize=max(1.,size*shrink*u.y/2160.);\n gl_Position=vec4(p.x*2.*u.y/u.z,2.*p.y-1.,0.,1.);\n}\n"};
+ const hasFloat=gl.getExtension('EXT_color_buffer_float')||gl.getExtension('EXT_color_buffer_half_float');
+ gl.getExtension('OES_texture_float_linear');
+ const mobile=!!window.matchMedia?.('(pointer:coarse)').matches;
+ const lim=Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),mobile?4096:8192);
+ const type=hasFloat?gl.RGBA16F:gl.RGBA8;
+ function compile(name,kind){
+   const shader=gl.createShader(kind);
+   gl.shaderSource(shader,src[name]);gl.compileShader(shader);
+   if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw new Error(name+'  '+gl.getShaderInfoLog(shader));
+   return shader;
+ }
+ const full=compile('quad.vert',gl.VERTEX_SHADER);
+ for(const name of ['sky','star','crystal','touch','post']){
+   const program=gl.createProgram();
+   gl.attachShader(program,(name==='star'||name==='touch'||name==='crystal')?compile(name+'.vert',gl.VERTEX_SHADER):full);
+   gl.attachShader(program,compile(((name==='touch'||name==='crystal')?'star':name)+'.frag',gl.FRAGMENT_SHADER));
+   gl.linkProgram(program);
+   if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(name+': '+gl.getProgramInfoLog(program));
+   const loc=key=>gl.getUniformLocation(program,key);
+   programs[name]={program,u:loc('u'),ctrl:loc('ctrl'),gesture:loc('gesture')};
+   gl.useProgram(program);
+   for (const [key,i] of Object.entries({letters:4,hdrTex:5})){
+     let l=loc(key); if(l!=null) gl.uniform1i(l,i);
+   }
+ }
+ const dust=gl.createVertexArray(),dustBuffer=gl.createBuffer();
+ gl.bindVertexArray(dust);gl.bindBuffer(gl.ARRAY_BUFFER,dustBuffer);
+ gl.bufferData(gl.ARRAY_BUFFER,Lettering.wishDust,gl.STATIC_DRAW);
+ gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,4,gl.FLOAT,false,0,0);
+ gl.bindVertexArray(null);gl.bindBuffer(gl.ARRAY_BUFFER,null);
+ const bind=(i,tex)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,tex)};
+ function texture(i,wrap=gl.CLAMP_TO_EDGE,mips=false){
+   const tx=gl.createTexture(); bind(i,tx);
+   const set=(p,v)=>gl.texParameteri(gl.TEXTURE_2D,p,v);
+   set(gl.TEXTURE_WRAP_S,wrap);set(gl.TEXTURE_WRAP_T,wrap);
+   set(gl.TEXTURE_MIN_FILTER,mips?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR);set(gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+   return tx;
+ }
+ function surface(i,w,h,mips=false){
+   const tx=texture(i,gl.CLAMP_TO_EDGE,mips);
+   const steps=mips?1+Math.floor(Math.log2(Math.max(w,h))):1;
+   gl.texStorage2D(gl.TEXTURE_2D,steps,type,w,h);
+   const fb=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
+   gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tx,0);
+   if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!=gl.FRAMEBUFFER_COMPLETE)throw new Error('当前设备无法分配渲染画布。');
+   return {tx,fb,w,h};
+ }
+ function baseTexture(i){
+   const tx=texture(i);
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));
+   return tx;
+ }
+ function lettering(){
+   const layer=document.createElement('canvas'),s=mobile||lim<8192?.5:1;
+   layer.width=1280*s;layer.height=8192*s;
+   const c=layer.getContext('2d');if(!c)throw Error('2d');
+   c.scale(s,s);c.font='28px Menlo, "SFMono-Regular", Consolas, monospace';
+   const txt=["// Snowlight  |  winter nocturne", "import { Camera, Constellation } from \"sky\"", "import { Vector3, color } from \"light\"", "", "const settings = {", "  width: view.width, height: view.height,", "  period: 15, latitude: 68.32,", "  palette: [\"frost\", \"pearl\", \"ivory\", \"rose\"],", "  seed: 1224, orbit: Math.PI * 2", "}", "", "const view = new Camera(settings)", "const north = new Constellation()", "const points = new Float32Array(61000 * 8)", "", "function midnight(x, time) {", "  const ray = Math.sin(4.7 * x - time * 0.26)", "  const light = Math.sin(3.54 * x - time * 0.15)", "  const y = 0.35 + ray * 0.12 + light * 0.05", "  return color.mix(\"ink\", \"navy\", y)", "}", "", "function goldenPath(time, yaw) {", "  const h = Math.min(1, (time + 0.28) / 5.78)", "  const turn = 3.76 * h + time / 15", "  const angle = settings.orbit * turn + yaw", "  const r = 1.55 * Math.pow(1 - h, 0.854)", "  return photon(angle, h, r)", "}", "", "function stardust(seed, clock) {", "  let phase = clock * (3 + seed * 5.3)", "  let glow = Math.sin(phase + seed * 941)", "  return Math.pow(0.5 + glow * 0.5, 11)", "}", "", "const photon = (angle, h, r) => new Vector3(", "  Math.cos(angle) * r,", "  0.098 + h * 4.215,", "  Math.sin(angle) * r", ")", "", "function branch(height, index, clock) {", "  const ring = Math.floor(height * 15)", "  const k = (ring + 0.32) / 15", "  const n = Math.round(13 + 13 * (1 - k))", "  const angle = settings.orbit * index / n", "  const a = angle + ring * 2.39996", "  const radius = 1.355 * Math.pow(1 - k, 0.842)", "  return photon(a + clock * 0.365, k, radius)", "}", "", "for (let i = 0; i < points.length; i += 8) {", "  const seed = north.random(i)", "  const h = 1 - Math.pow(1 - seed, 0.595)", "  const v = branch(h, i, view.time)", "  points.set([v.x, v.y, v.z, seed], i)", "  points[i + 4] = stardust(seed, view.time)", "  points[i + 5] = h", "  points[i + 6] = north.random(i + 5)", "  points[i + 7] = north.random(i + 9)", "}", "", "function project(point, camera) {", "  const scale = 1.21 / (camera.z - point.z)", "  const x = point.x * scale + camera.pan", "  const y = point.y * scale + camera.horizon", "  return { x, y, scale }", "}", "", "function flight(v, time, drag, gravity) {", "  let d = 1 - Math.exp(-drag * time)", "  const x = v.x * d", "  const y = v.y * d - gravity * time * time", "  return { x, y }", "}", "", "function spiral(t) {", "  let u = Math.min(1, t / 3.18)", "  let a = u * settings.orbit * 3.76", "  let r = 1.55 * Math.pow(1 - u, 0.854)", "  return photon(a, u, r)", "}", "", "const shells = [", "  [7.28, \"gold\",  0.487, 0.688],", "  [7.60, \"rose\", -0.414, 0.692],", "  [8.06, \"ice\",   0.674, 0.793]", "]", "", "// december 24", "import { Sky, Light } from \"noel\"", "", "const night = new Sky({", "  time: \"00:00\",", "  color: \"midnight\",", "  depth: Infinity", "})", "", "night.stars.seed(1224)", "night.stars.scatter({", "  hue: \"pearl\",", "  velocity: 0.008", "})", "", "// a wish in flight", "const wish = new Light()", "wish.follow(orbit)", "wish.trail(0.72)", "", "for (const flake of snow) {", "  flake.lift()", "  flake.seek(center)", "}", "", "const fir = night.grow({", "  shape: \"evergreen\",", "  dust: \"silver\"", "})", "", "fir.twinkle()", "view.frame(fir)", "wish.follow(goldenPath)", "", "// distant sparks", "const colors = [", "  \"ice\", \"rose\", \"gold\"", "]", "function fireworks(hue) {", "  night.bloom(hue)", "  return wait(0.35)", "}", "", "view.hold()", "const ribbon = night.spin({", "  turns: 3.75,", "  color: \"champagne\",", "  rise: true", "})", "", "ribbon.trace(fir)", "await ribbon.complete()", "fir.crown.ignite(\"white\")", "", "// all is bright", "view.hold()", "frost.reflect(starlight)", "night.celebrate()", "", "const glow = night.reflection()", "glow.follow(starlight)", "glow.glisten()", "", "fir.rotate({", "  axis: \"y\",", "  period: 15,", "  loop: true", "})", "", "const song = {", "  loop: true,", "  light: \"gold\",", "  sound: \"silver bells\"", "}", "", "// keep a little light", "night.hold(fir)", "night.play(song)", "return night"];
+   txt.forEach((line,row)=>{
+     const shown=String(row+1).padStart(3,' ')+'   '+line;
+     let col=0;
+     for(const part of shown.match(/[a-zA-Z_]+|"[^"]*"|[0-9.]+|./g)||[]){
+       const position=col;col+=part.length;
+       if(part===' ')continue;
+       c.fillStyle=position<4?'#527692':line.startsWith('//')?'#72afc9':
+       /^(from|import|const|await|for|new|return|of)$/.test(part)?'#e1a1ed':
+       part[0]==='"'?'#ffcc91':/^[0-9]/.test(part)?'#64e5df':
+       /^[A-Z]/.test(part)||shown[col]==='('?'#78d7ff':'#c8e1ff';
+       c.fillText(part,9+17*position,33+46*row);
+     }
+   });
+   texture(4);
+   gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE);
+   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,layer);
+   layer.width=layer.height=1;
+ }
+ try{lettering()}catch(e){baseTexture(4)}
+ gl.disable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.disable(gl.BLEND);
+ let dst=null,lastTrace=-1,blooms=[],traces=[];
+ function resize(w,h){
+   w=Math.min(lim,Math.max(16,Math.round(w)));h=Math.min(lim,Math.max(9,Math.round(h)));
+   if(dst&&dst.w===w&&dst.h===h)return;
+   if(dst){gl.deleteFramebuffer(dst.fb);gl.deleteTexture(dst.tx);}
+   canvas.width=w;canvas.height=h;dst=surface(5,w,h,true);
+   gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+ }
+ function render(seconds,yaw=0,showCode=true,treeMode=false){
+   if(!dst)resize(1920,1080);
+   const {w,h,fb,tx}=dst;
+   const t=treeMode?6:seconds;
+   const bindPass=(key)=>{
+     const p=programs[key];gl.useProgram(p.program);
+     if(p.u)gl.uniform4f(p.u,t,h,w,treeMode?1:0);
+     if(p.ctrl)gl.uniform4f(p.ctrl,yaw,showCode?1:0,treeMode?seconds:0,hasFloat?1:.72);
+   };
+   gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(0,0,w,h);
+   gl.disable(gl.BLEND);bindPass('sky');gl.drawArrays(gl.TRIANGLES,0,3);
+   gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
+   bindPass('star');gl.drawArrays(gl.POINTS,0,1600);
+   gl.drawArrays(gl.POINTS,19000,82600);
+   if(treeMode){
+     const f=(seconds+6-9.03)%20;
+     if(f>=0&&f<=12.88)gl.drawArrays(gl.POINTS,133000,80000);
+   }
+   if(treeMode||t>5.79){
+     bindPass('crystal');gl.bindVertexArray(dust);
+     gl.drawArrays(gl.POINTS,0,Lettering.wishDust.length/4);gl.bindVertexArray(null);
+   }
+   if(traces.length+blooms.length>0){
+     bindPass('touch');
+     const now=performance.now()/1000;
+     for(const list of [traces,blooms]){
+       const burst=list===blooms;
+       while(list.length&&now-list[0].time>(burst?1.5:.57))list.shift();
+       for(const point of list){
+         gl.uniform4f(programs.touch.gesture,point.x,point.y,Math.max(0,now-point.time),point.hue);
+         gl.drawArrays(gl.POINTS,0,burst?3312:18);
+       }
+     }
+   }
+   gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+   bind(5,tx);gl.generateMipmap(gl.TEXTURE_2D);
+   gl.disable(gl.BLEND);bindPass('post');gl.drawArrays(gl.TRIANGLES,0,3);
+ }
+ function spark(x,y,burst=false){
+   const now=performance.now()/1000;
+   if(!burst&&now-lastTrace<.014)return;
+   const list=burst?blooms:traces;
+   if(!burst)lastTrace=now;
+   if(list.length>=(burst?7:31))list.shift();
+   list.push({x,y,time:now,hue:(burst?1:-1)*(.001+.998*Math.random())});
+ }
+ const issue=gl.getError();if(issue!==gl.NO_ERROR)throw new Error('初始化渲染时发生错误 '+issue);
+ return {render,resize,spark,effects:()=>traces.length+blooms.length};
+};
+
+// Original hand lettering. Pen samples are given as x, y and stroke width.
+function makeLettering({glyphs,layout}){
+const TAU=Math.PI*2;
+const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
+function cat(a,b,c,d,t){return b+.5*t*((c-a)+t*(2*a-5*b+4*c-d+t*(3*(b-c)+d-a)))}
+const programs=layout.map(([key,x,y,sx,sy,deg,lean,start,end,tone])=>{
+ const a=deg*TAU/360,ca=Math.cos(a),sa=Math.sin(a);
+ let length=0;
+ let strokes=glyphs[key].map((s,n)=>{
+   let src=s.split(' ').map(Number),ctrl=[];
+   for(let i=0;i<src.length;i+=3){
+     let X=(src[i]+lean*(52-src[i+1]))*sx,Y=src[i+1]*sy;
+     ctrl.push([x+X*ca-Y*sa,y+X*sa+Y*ca,src[i+2]*sy*.5]);
+   }
+   const pts=[];
+   let base=length;
+   for(let i=0;i<ctrl.length-1;i++){
+     let b=ctrl[i],c=ctrl[i+1],a=i?ctrl[i-1]:b,d=ctrl[i+2]||c;
+     const count=Math.ceil(Math.hypot(c[0]-b[0],c[1]-b[1])/1.15)+3;
+     for(let k=0;k<=(i===ctrl.length-2?count:count-1);k++){
+       let v=b.map((_,j)=>cat(a[j],b[j],c[j],d[j],k/count)),prev=pts[pts.length-1];
+       if(prev)length+=Math.hypot(v[0]-prev[0],v[1]-prev[1]);
+       pts.push([...v,length]);
+     }
+   }
+   const points=pts.map(([x,y,w,L],i)=>{
+     const a=pts[Math.max(0,i-1)],b=pts[Math.min(pts.length-1,i+1)];
+     const dx=b[0]-a[0],dy=b[1]-a[1],z=w/(Math.hypot(dx,dy)||1);
+     return [x,y,w,L,dy*z,-dx*z];
+   });
+   let finish=length;length+=Math.min(9,(finish-base)*.12);
+   return {base,finish,points}
+ });
+ return {key,x,y,sx,sy,tone,start,end,strokes,length};
+});
+// Pen contours define only the destinations of the crystal particles.
+// Every visible point, from spark trails to the last whisker, moves independently.
+const wishDust=(()=>{
+ const points=[];
+ let seed=87067;
+ function rand(){seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return (seed>>>0)/4294967296}
+ const put=(x,y,when,kind)=>points.push(x+48,y+52,when,kind);
+ const stamp=[[6.33,6.81],[6.68,7.135],[7.13,7.51],[7.665,8.035],[7.91,8.273],[8.155,8.532],[8.416,8.795],[8.78,9.33]];
+ programs.forEach((g,index)=>{
+  const [a,b]=stamp[index];
+  for(const path of g.strokes){
+   const ps=path.points;
+   let cursor=0;
+   const sample=(at,spread,kind)=>{
+     while(cursor<ps.length-2&&ps[cursor+1][3]<at)cursor++;
+     const p=ps[cursor],q=ps[cursor+1];
+     const mix=clamp((at-p[3])/(q[3]-p[3]||.00001));
+     const lerp=i=>p[i]+(q[i]-p[i])*mix;
+     const s=lerp(2),angle=Math.atan2(lerp(5),lerp(4));
+     const x=lerp(0),y=lerp(1);
+     const wide=index===7?1.27:1.065;
+     const d=spread*(s*wide+.34);
+     const when=a+(b-a)*clamp(at/g.length)+.044*(rand()-.5);
+     const dx=.36*(rand()-.5),dy=.36*(rand()-.5);
+     put(x+Math.cos(angle)*d+dx,y+Math.sin(angle)*d+dy,when,kind);
+   };
+   // Stagger the grain across the full nib width to keep the counters open.
+   for(let u=path.base+.22;u<path.finish;u+=1.25+rand()*.48){
+     while(cursor<ps.length-2&&ps[cursor+1][3]<u)cursor++;
+     const n=Math.max(1,Math.round((ps[cursor][2]*2.16+.74)/1.54));
+     for(let lane=0;lane<n;lane++){
+       let q=2*((lane+.14+.72*rand())/n)-1;
+       sample(u+.77*(rand()-.5),q,index);
+     }
+   }
+   // Loose microcrystals and a few bright wire-like edges.
+   cursor=0;
+   for(let u=path.base+.42;u<path.finish;u+=1.65+rand()*1.48){
+     let side=rand()>.5?1:-1;
+     sample(u,side*(.92+.24*rand()),index+10);
+     if(rand()<.52)sample(u,-side*(1.12+2.6*rand()**2),index+20);
+   }
+  }
+ });
+ // A single tiny six-arm snow crystal following the address.
+ for(let j=0;j<6;j++){
+  const cs=Math.cos(j*Math.PI/3+.19),sn=Math.sin(j*Math.PI/3+.19);
+  const flake=(x,y,k)=>put(439+cs*x-sn*y,27+sn*x+cs*y,7.34+k*.30+rand()*.038,8);
+  for(let i=0;i<34;i++)flake((rand()-.5)*1.95,-16.5*i/34,i/34);
+  for(let k of [-1,1])for(let i=0;i<9;i++)flake(k*i*.47+(rand()-.5)*1.3,-9.1-i*.45,.58+.39*i/9);
+ }
+ // Three fixed highlights, drawn as diffracted light.
+ put(456,5,7.62,39);put(423,50,7.72,39);put(631,123,9.33,39);
+ return new Float32Array(points);
+})();
+
+return {wishDust};
+}
+let Lettering;
+async function readLetter(){
+ const match=/^#([a-zA-Z0-9_-]{22})(?:$|[?&])/.exec(location.hash);
+ if(!match)throw Error('link');
+ const bytes=s=>Uint8Array.from(atob(s),ch=>ch.charCodeAt(0));
+ const key=await crypto.subtle.importKey('raw',bytes(match[1].replace(/-/g,'+').replace(/_/g,'/')+'=='),'AES-GCM',false,['decrypt']);
+ const packet=bytes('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');
+ const doc=await crypto.subtle.decrypt({name:'AES-GCM',iv:packet.slice(0,12)},key,packet.slice(12));
+ return JSON.parse(new TextDecoder().decode(doc));
+}
+
+</script>
+<script>
+(async()=>{
+'use strict';
+const stage=document.getElementById('stage'),song=document.getElementById('song'),begin=document.getElementById('begin'),label=document.getElementById('label'),notice=document.getElementById('notice');
+
+window.addEventListener('hashchange',()=>location.reload());
+let dedication;
+try {
+ const note=await readLetter();
+ Lettering=makeLettering(note);
+ dedication=note.caption;
+}catch(err){
+ begin.hidden=true;
+ notice.textContent=!window.crypto?.subtle?'请用 Safari 或 Chrome 打开完整链接':'请使用原来的完整链接打开，保留 # 后面的字符。';
+ notice.hidden=false;return;
+}
+
+const frames=Array.from(stage.querySelectorAll('section'),(el,i)=>({el,canvas:el.querySelector('.tree'),i}));
+let requested='auto',mode='',started=false,playing=false,showCode=true,high=false,t=0,moves=null,yaw=0,omega=0,lastTS=0,raf=0,timer,layoutID=0,ready=false;
+const clip=(x,a,b)=>Math.max(a,Math.min(b,x));
+function setNotice(msg=''){notice.textContent=msg;notice.hidden=!msg;}
+function fail(e){setNotice('请刷新网页，或使用支持 WebGL 2 的 Safari 或 Chrome 打开。');document.title='星夜来信 · '+String(e?.message||e).slice(0,140);console.error(e);}
+async function layout(){
+ const job=++layoutID;
+ let w=stage.clientWidth,h=stage.clientHeight;
+ if(w<1||h<1)return;
+ mode=requested==='auto'?(w>h?'wide':'tall'):requested;
+ if(mode==='both'&&w/h<1)mode='tall';
+ const both=mode==='both',gap=both?Math.min(w*.016,h*.044):0;
+ const H=both?Math.min(h*.965,(w*.976-gap)/(16/9+9/16)):0;
+ stage.style.gap=gap+'px';
+ for(const f of frames){
+   const visible=both||mode===(f.i?'tall':'wide');
+   f.el.hidden=!visible;
+   if(!visible)continue;
+   const ratio=requested==='auto'?(f.i?Math.max(.40,Math.min(.5625,w/h)):Math.max(1.46,Math.min(2.25,w/h))):(f.i?9/16:16/9);
+   const fh=both?H:Math.min(h,w/ratio),fw=fh*ratio;
+   f.el.style.width=fw+'px';f.el.style.height=fh+'px';
+   if(!f.engine){f.start=f.start||window.createSnowlight(f.canvas); f.engine=await f.start;}
+   if(job!==layoutID)return;
+   const coarse=!!window.matchMedia?.('(pointer:coarse)').matches;
+   const maxSide=high?3840:f.i||coarse?1920:both?2240:2560;
+   const d=Math.min(high?5:Math.max(1,devicePixelRatio||1),maxSide/Math.max(fw,fh));
+   const rw=2*Math.max(8,Math.round(fw*d/2)),rh=2*Math.max(8,Math.round(fh*d/2));
+   f.engine.resize(rw,rh);
+ }
+ if(job!==layoutID)return;
+ ready=true;draw();begin.disabled=false;
+}
+function draw(){
+ if(!ready)return;
+ const complete=t>=6,age=Math.max(0,t-6),turn=2*Math.PI*((age%15)/15);
+ for(const f of frames){
+  if(f.el.hidden||!f.engine)continue;
+  f.engine.render(complete?age:t,yaw+turn,showCode,complete);
+  const visible=t>6.31;
+
+
+  if(f.visible!==visible){
+   f.visible=visible;f.canvas.setAttribute('aria-label',(f.i?'竖屏':'横屏')+(visible?dedication:'金色光带围绕圣诞树缓缓上升'));
+  }
+ }
+}
+
+const score=song,track=0;
+let music=false,everPlayed=false,revision=0;
+// Local instrumental reduction of the same score for a slow or unavailable audio stream.
+// Reusable timbres keep the whole arrangement small enough to travel with the first frame.
+function bellScore(ctx,classic){
+ const hz=24000,nSec=classic?25:45,length=hz*nSec;
+ const mix=ctx.createBuffer(2,length,hz),L=mix.getChannelData(0),R=mix.getChannelData(1);
+ const scores=[
+  [38,50,57,64,66],[37,49,57,61,66],[35,47,54,62,66],[45,50,57,62,66],
+  [43,50,55,59,62],[42,50,57,62,66],[40,52,55,59,66],[45,52,57,61,67],
+  [38,50,57,62,66],[37,49,57,61,66],[35,47,54,62,66],[42,50,57,61,66],
+  [43,50,55,59,62],[42,50,57,62,66],[45,52,57,61,67],[38,50,57,62,66],
+  [43,50,55,59,66],[42,50,57,61,66],[40,52,55,59,66],[45,52,57,61,64]];
+ const bars=[1.844,4.036,6.031,7.953,10.083,12.32,14.432,16.52,18.766,20.973,23.111,25.284,27.488,29.782,31.88,34.097,36.5,38.59,40.72,42.83,45];
+ const when=u=>{if(classic)return .054+u*.374+(u%2)*.011+.26*Math.max(0,(u-56)/8)**2;
+  const j=Math.floor(u/4),r=u/4-j,sw=Math.sin(r*Math.PI*2);
+  return bars[j]+((bars[j+1]||bars[j])-bars[j])*r+.022*sw*sw+.012*sw;};
+ const store=new Map();
+ function note(t,m,amp,p=0,style=0,span=2.2){
+   const key=m+style*128;
+   let data=store.get(key);
+   if(!data){
+     const freq=440*Math.pow(2,(m-69)/12),size=Math.ceil(hz*(style===2?2.85:style===3?3.42:2.24));
+     data=new Float32Array(size);
+     const harm=style===0?[[1,.89,.58],[2.004,.27,.3],[3.005,.072,.18],[5.1,.066,.15],[7.97,.031,.08]]:
+       style===1?[[1,.78,.83],[1.002,.23,.66],[2.001,.42,.45],[3.002,.25,.36],[4.005,.1,.17]]:
+       style===2?[[.998,.41,4],[1.003,.43,4],[2,.22,3],[2.994,.15,2],[4.01,.066,2]]:
+       [[.5007,.31,1.35],[1,.51,1.1],[1.005,.2,1.33],[1.501,.108,.98],[1.996,.31,.76],[2.007,.142,.46],[2.514,.115,.32],[3.98,.061,.24]];
+     for(const [mult,base,decay] of harm){
+       const step=2*Math.PI*freq*mult/hz,c=Math.cos(step),s=Math.sin(step),d=Math.exp(-1/(hz*decay));
+       let x=base,y=0;for(let i=0;i<size;i++){data[i]+=y;const z=(c*x-s*y)*d;y=(c*y+s*x)*d;x=z;}
+     }
+     const attack=hz*(style===2?.21:style===3?.01:.003);
+     for(let i=0;i<size;i++)data[i]*=Math.min(1,i/attack)*Math.min(1,(size-i)/2400);
+     store.set(key,data);
+   }
+   const offset=Math.round(hz*t),a=amp*Math.sqrt(1-p),b=amp*Math.sqrt(1+p);
+   const end=Math.min(data.length,length-offset,Math.round(span*hz)),tail=Math.min(style===2?9200:4000,end/2);
+   for(let i=Math.max(0,-offset);i<end;i++){const v=data[i]*Math.min(1,(end-i)/tail);L[offset+i]+=a*v;R[offset+i]+=b*v;}
+ }
+ if(!classic){
+   note(.023,62,.20,-.21,3,3.32);
+   [81,76,74,69].forEach((m,i)=>{note(.115+.38*i,m,.087,.34-.23*i);note(.121+.38*i,m-12,.042,-.08,1);});
+   [71,74,76,81,83,86,90,93].forEach((m,j)=>note(.65+j*.157,m,.026,.54-j*.14,0,.52));
+ }
+ const line=['444-','444-','4702','4---','5555','5444','4224','2-7-','444-','444-','4702','4---','5555','5444','7752','0---'];
+ for(let k=0;k<(classic?16:20);k++){
+   const chord=scores[k],b=k*4,t=when(b),d=when(b+4)-t;
+   const power=classic?.82:[.33,.39,.57,.63,.78,.85,.86,.79,1,.94,.93,.99,1,.96,1.07,.99,.73,.55,.39,.28][k];
+   note(t,chord[0],.088*power+.035,-.05,1,d+.28);
+   chord.forEach((m,j)=>note(t,m,.061*power*[1,.79,.61,.51,.38][j],[-.02,-.3,.45,-.44,.31][j],2,d+.36));
+   const pattern=(k>=15&&!classic)?[1,2,3,4,2,3]:[1,2,3,4,3,2];
+   pattern.forEach((v,j)=>note(when(b+[0,.53,1,1.52,2.56,3.04][j]),chord[v]+(j===4?12:0),(.037+.039*power)*(j%2?.69:1),-.41+j*.16,1,1.34));
+   if(!classic&&[0,3,5,8,11,13,15,16,18].includes(k))note(t,((k===3||k===13)?57:62),.071*power,-.27,3,3.1);
+   if(k<16)for(let j=0;j<4;j++){
+     if(line[k][j]==='-')continue;
+     const key=74+Number(line[k][j]),at=when(b+j),lv=[1,.83,.93,.77][j]*(k>=8?1.04:.94);
+     note(at,key,.164*lv,-.056,0,1.56);note(at+.011,key-12,.116*lv,.077,1,1.46);
+     note(at+.009,key+12,.022*lv,.29,0,.58);
+     if((k===5||k===13)&&j===3)note(when(b+3.5),key,.095,.21,0,.58);
+   }
+ }
+ if(!classic){
+  [62,67,71,74,79,83,86,83,81,78,81,86,88,90,93,98].forEach((m,j)=>note(10.48+.122*j,m,.035,-.56+j*.06,0,.8));
+  [[64,71],[65.5,74],[66,78],[67,81],[68,78],[69,78],[70,78],[72,76],[73,71],[74,67],[75,71],[76,69],[77,64],[78,69]].forEach(([u,m])=>note(when(u),m,.104,.17));
+ }
+ for(let i=0;i<length;i++){
+   if(i>3213){L[i]+=.21*R[i-3213]+.115*L[i-1274];R[i]+=.20*L[i-2681]+.121*R[i-1531];}
+   const envelope=Math.min(1,i/320,(length-i)/11700);
+   L[i]=envelope*.88*Math.tanh(1.49*L[i]);R[i]=envelope*.88*Math.tanh(1.49*R[i]);
+ }
+ return mix;
+}
+// Do the offline arrangement off the rendering thread on phones that support workers.
+let prepWorker=null,prepared=null,preparing=-1;
+function prepareTrack(index){
+ if(!window.Worker||!window.Blob||!window.URL?.createObjectURL||preparing===index||prepared?.index===index)return;
+ if(prepWorker)prepWorker.terminate();
+ let url='';
+ try{
+   const script=bellScore.toString()+';onmessage=e=>{const deck={createBuffer:(n,l)=>{const pair=[new Float32Array(l),new Float32Array(l)];return {getChannelData:i=>pair[i],pair};}};const a=bellScore(deck,!!e.data).pair;postMessage(a,[a[0].buffer,a[1].buffer]);};';
+   url=window.URL.createObjectURL(new window.Blob([script],{type:'text/javascript'}));
+   const worker=new window.Worker(url);preparing=index;prepWorker=worker;
+   function close(){worker.terminate();if(worker===prepWorker){prepWorker=null;preparing=-1;}}
+   worker.onmessage=e=>{if(prepWorker===worker)prepared={index,pair:e.data};close();};
+   worker.onerror=close;
+   worker.postMessage(index);
+ }catch(e){preparing=-1;}finally{if(url)window.URL.revokeObjectURL(url);}
+}
+function backupBuffer(index){
+ if(prepared?.index!==index)return bellScore(audioCtx,index===1);
+ const b=audioCtx.createBuffer(2,prepared.pair[0].length,24000);
+ for(let i=0;i<2;i++)b.getChannelData(i).set(prepared.pair[i]);prepared=null;return b;
+}
+if((window.navigator?.maxTouchPoints||0)>0||window.matchMedia?.('(pointer:coarse)').matches){
+ setTimeout(()=>{if(!hasSound)prepareTrack(track);},120);
+}
+// Keep the real media element as the primary player, independent of drawing and visibility.
+let audioCtx=null,localNode=null,localGain=null,localTimer=0,localClock=0,localBase=0,localTrack=-1,rendered=null;
+let lastTouchStart=null,skipTapUntil=0,hasSound=false,attempt=0;
+function unlockSound(){
+ const nav=window.navigator;
+ try{if(nav?.audioSession&&nav.audioSession.type!=='playback')nav.audioSession.type='playback';}catch(e){}
+ try{
+   const Context=window.AudioContext||window.webkitAudioContext;
+   if(Context&&!audioCtx)audioCtx=new Context({latencyHint:'playback'});
+   if(audioCtx&&audioCtx.state!=='running')audioCtx.resume().catch(()=>{});
+ }catch(e){}
+}
+function cancelLocal(fade=false){
+ clearTimeout(localTimer);
+ if(!localNode)return;
+ const when=audioCtx.currentTime;
+ const old=localNode,g=localGain;
+ localNode=localGain=null;
+ try{
+   if(fade){g.gain.cancelScheduledValues(when);g.gain.setTargetAtTime(0,when,.026);}
+   old.onended=()=>{old.disconnect();g.disconnect();};old.stop(when+(fade?.135:0));
+ }catch(e){}
+}
+function localBackup(delay=900){
+ clearTimeout(localTimer);
+ if(!audioCtx||!music||localNode)return;
+ const pending=revision;
+ localTimer=setTimeout(()=>{
+   if(!music||pending!==revision||hasSound||localNode||!audioCtx)return;
+   try{
+     if(!rendered||localTrack!==track){rendered=backupBuffer(track);localTrack=track;}
+     const s=audioCtx.createBufferSource(),g=audioCtx.createGain();
+     s.buffer=rendered;s.loop=true;s.connect(g);g.connect(audioCtx.destination);
+     localBase=(score.currentTime||0)%rendered.duration;localClock=audioCtx.currentTime;
+     g.gain.setValueAtTime(0,localClock);g.gain.linearRampToValueAtTime(1,localClock+.09);
+     s.start(0,localBase);localNode=s;localGain=g;
+   }catch(e){if(music)everPlayed=false;}
+ },delay);
+}
+function nativeStarted(){
+ if(!music||score.paused||score.muted||score.ended)return;
+ hasSound=true;
+ if(localNode&&audioCtx&&rendered){
+   const pos=(localBase+audioCtx.currentTime-localClock)%rendered.duration;
+   if(Math.abs(pos-score.currentTime)>.48){
+     try{for(let i=0;i<score.buffered.length;i++){
+       if(score.buffered.start(i)<=pos&&score.buffered.end(i)>pos+1.5){score.currentTime=pos;break;}
+     }}catch(e){}
+   }
+ }
+ cancelLocal(true);
+}
+function streamWaiting(){
+ if(music){hasSound=false;localBackup(920);}
+}
+score.addEventListener('playing',nativeStarted);
+score.addEventListener('timeupdate',()=>{if(!hasSound&&score.currentTime>.015&&score.readyState>=2)nativeStarted();});
+score.addEventListener('waiting',streamWaiting);
+score.addEventListener('stalled',()=>{if(score.readyState<3)streamWaiting();});
+score.addEventListener('error',()=>{hasSound=false;localBackup(40);});
+function playSong(){everPlayed=true;music=true;unlockSound();sound();if(!hasSound&&score.readyState<3&&!rendered)prepareTrack(track);}
+function pauseSong(){everPlayed=true;music=false;sound();}
+function toggleSong(){if(music)pauseSong();else playSong();}
+const session=window.navigator?.mediaSession;
+if(session&&window.MediaMetadata){
+ try{
+   session.metadata=new window.MediaMetadata({title:'星夜来信'});
+   session.setActionHandler('play',playSong);
+   session.setActionHandler('pause',pauseSong);
+   session.setActionHandler('stop',pauseSong);
+ }catch(e){}
+}
+function sound(force=false){
+ const version=++revision;
+ if(!music){hasSound=false;cancelLocal();score.pause();score.muted=true;return;}
+ score.defaultMuted=false;score.removeAttribute?.('muted');score.muted=false;score.loop=true;
+ if(!hasSound)localBackup();
+ function rejected(){
+  if(version!==revision||!music)return;
+  hasSound=false;localBackup(0);if(!audioCtx)everPlayed=false;
+ }
+ try{
+  if(score.error&&Date.now()-attempt>1500){attempt=Date.now();score.load();}
+  if(force||score.paused||score.ended){
+   const requested=score.play();
+   if(requested?.catch)requested.catch(rejected);
+  }
+ }catch(e){rejected();}
+}
+function resumeIfNeeded(){
+ if(!music||document.hidden)return;
+ if(audioCtx&&audioCtx.state!=='running')audioCtx.resume().catch(()=>{});
+ if(score.paused||score.ended||score.error)sound();
+}
+score.addEventListener('ended',()=>{
+ if(music){hasSound=false;score.currentTime=0;sound();}
+});
+window.addEventListener('pageshow',resumeIfNeeded);
+window.addEventListener('online',()=>{
+ if(music&&score.error){score.load();sound();}
+});
+// Run play directly inside touchend/click, including the safe-area margins in iOS and WeChat.
+function directTap(){
+ if(!ready||(!started&&begin.disabled)||Date.now()<skipTapUntil||(everPlayed&&!music))return;
+ if(!started){start();return;}
+ if(!everPlayed){playSong();return;}
+ if(music){
+   unlockSound();
+   if(!hasSound||score.paused||score.muted||score.error)sound(true);
+ }
+}
+document.addEventListener('touchstart',e=>{
+ const t=e.touches?.[0];
+ lastTouchStart=t&&e.touches.length===1?[t.clientX,t.clientY,e.timeStamp]:null;
+},{capture:true,passive:true});
+document.addEventListener('touchend',e=>{
+ const t=e.changedTouches?.[0],p=lastTouchStart;lastTouchStart=null;
+ if(p&&t&&(e.timeStamp-p[2]>470||Math.hypot(t.clientX-p[0],t.clientY-p[1])>16)){
+   skipTapUntil=Date.now()+360;return;
+ }
+ if(!e.touches?.length)directTap();
+},{capture:true,passive:true});
+document.addEventListener('click',directTap,true);
+
+function charge(){if(!raf&&!document.hidden)raf=requestAnimationFrame(frame)}
+function frame(ts){
+ raf=0;
+ if(document.hidden)return;
+ const dt=lastTS?clip((ts-lastTS)/1000,0,.20):0;lastTS=ts;
+ if(playing)t+=dt;
+ if(!moves&&Math.abs(omega)>.002){const k=Math.exp(-4.9*dt);yaw+=omega*(1-k)/4.9;omega*=k;}
+ draw();
+ if(playing||Math.abs(omega)>.002||frames.some(f=>f.engine?.effects()>0))charge();
+}
+
+function start(restart=false){
+ if(!ready)return;
+ if(restart){
+   t=yaw=omega=lastTS=0;draw();
+   if(music){cancelLocal();try{score.currentTime=0;}catch(e){}}
+ }
+ begin.hidden=true;setNotice();
+ if(!started||!everPlayed)playSong();else resumeIfNeeded();
+ started=true;playing=true;lastTS=0;
+ charge();wake();
+}
+function toggle(){
+ if(!started||!playing)return start();
+ playing=false;omega=0;lastTS=0;draw();
+}
+function wake(){
+ stage.classList.remove('rest');clearTimeout(timer);
+ timer=setTimeout(()=>{if(!moves)stage.classList.add('rest')},1450)
+}
+begin.addEventListener('click',()=>{if(!started)start()});
+document.addEventListener('visibilitychange',()=>{
+ lastTS=0;
+ if(!document.hidden){resumeIfNeeded();charge()}
+});
+window.addEventListener('pageshow',()=>{lastTS=0;charge()});
+for(const f of frames){
+ const el=f.canvas;
+ function spark(e,burst){
+  const b=el.getBoundingClientRect();
+  f.engine?.spark((e.clientX-b.left-b.width/2)/b.height,1-(e.clientY-b.top)/b.height,burst);
+  charge()
+ }
+ el.addEventListener('contextmenu',e=>e.preventDefault());
+ el.addEventListener('pointerdown',e=>{
+  if(!started||!e.isPrimary||e.button!==0||moves)return;
+  moves={id:e.pointerId,last:e.clientX,y:e.clientY,x:e.clientX,time:e.timeStamp,held:e.timeStamp,drag:false};omega=0;
+  el.setPointerCapture(e.pointerId);wake()
+ });
+ el.addEventListener('pointermove',e=>{
+  wake();if(!moves||moves.id!==e.pointerId||e.buttons===0)return;
+  if(!moves.drag&&Math.hypot(e.clientX-moves.x,e.clientY-moves.y)<9)return;
+  moves.drag=true;stage.classList.add('moving');
+  const delta=(e.clientX-moves.last)*Math.PI*2/Math.max(1,el.clientWidth);
+  yaw+=delta;omega=.5*omega+.5*clip(delta*1000/Math.max(8,e.timeStamp-moves.time),-3.7,3.7);
+  moves.last=e.clientX;moves.time=e.timeStamp;spark(e,false);
+ });
+ function release(e){
+   if(!moves||moves.id!==e.pointerId)return;
+   const d=moves;moves=null;stage.classList.remove('moving');wake();
+   if(e.timeStamp-d.time>66)omega=0;
+   if(e.type==='pointerup'&&!d.drag){
+     if(e.timeStamp-d.held>490){skipTapUntil=Date.now()+390;toggleSong();}
+     else spark(e,true)
+   }
+   charge()
+ }
+ for(const name of ['pointercancel','pointerup','lostpointercapture'])el.addEventListener(name,release);
+ el.addEventListener('webglcontextlost',e=>{e.preventDefault();f.engine=f.start=null;ready=false;lastTS=0});
+ el.addEventListener('webglcontextrestored',async()=>{try{await layout();if(playing)start()}catch(e){fail(e)}});
+}
+window.addEventListener('resize',()=>layout().catch(fail));
+if(window.ResizeObserver)new ResizeObserver(()=>layout().catch(fail)).observe(stage);
+document.addEventListener('keydown',e=>{
+ if(e.repeat||e.metaKey||e.altKey||e.ctrlKey)return;
+ const k=e.key.toLowerCase();
+ if(k===' '||k==='k'||k==='enter'){e.preventDefault();toggle()}
+ else if(k==='r')start(true);
+ else if(k==='m'&&started)toggleSong();
+ else if(k==='c'){showCode=!showCode;draw()}
+ else if(k==='4'){high=!high;layout().catch(fail)}
+ else if(k==='v'||k==='d'||k==='h'){requested=k==='v'?'tall':k==='d'?'both':'wide';layout().catch(fail)}
+ else if(k==='f'){
+   try{if(document.fullscreenElement||document.webkitFullscreenElement)(document.exitFullscreen||document.webkitExitFullscreen).call(document);else (document.documentElement.requestFullscreen||document.documentElement.webkitRequestFullscreen)?.call(document.documentElement)}catch(e){}
+ }else return;
+ e.preventDefault()
+});
+try{await layout()}catch(e){fail(e)}
+})();
+</script>
+</body></html>
